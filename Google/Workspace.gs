@@ -1,0 +1,165 @@
+/* A workflow is prepared without writes, then committed by CloudCore together with its approval and audit. */
+var Workspace = (function () {
+  function s(o, key) { return Domain.s(o, key); }
+  function forEmployee(db, kind, id) {
+    return db.records(kind).filter(function (x) { return s(x, 'employeeId') === id; }).sort(function (a, b) {
+      return Domain.compare(s(b, 'effectiveDate') || s(b, 'startDate'), s(a, 'effectiveDate') || s(a, 'startDate')) || Domain.compare(s(b, 'updatedAt'), s(a, 'updatedAt'));
+    });
+  }
+  function employee(db, raw) {
+    var e = Domain.display(raw, db), id = s(e, 'id');
+    var salary = forEmployee(db, 'salary', id).find(function (x) { return Domain.d(x, 'effectiveDate') && Domain.d(x, 'effectiveDate') <= today(); });
+    if (salary) {
+      ['currentSalary', 'baseSalary', 'kpi', 'allowance', 'effectiveDate'].forEach(function (key) { e[key === 'effectiveDate' ? 'salaryEffectiveDate' : key] = salary[key] === undefined ? null : clone(salary[key]); });
+      e.salaryRecordId = s(salary, 'id');
+    }
+    var contracts = forEmployee(db, 'contracts', id).filter(function (x) { return s(x, 'type') !== 'Phụ lục'; });
+    var active = contracts.filter(function (x) { return Domain.contractState(x) === 'Đang hiệu lực'; }).sort(function (a, b) { return Domain.compare(s(b, 'startDate'), s(a, 'startDate')) || Domain.compare(s(b, 'updatedAt'), s(a, 'updatedAt')); });
+    var current = active[0];
+    e.currentContractId = s(current, 'id'); e.currentContractNumber = s(current, 'number'); e.contractEndDate = s(current, 'endDate'); e.contractType = s(current, 'type'); e.contractCount = contracts.length; e.activeContractCount = active.length;
+    e.contractStatus = current ? (active.length > 1 ? 'Chồng lấn cần kiểm tra' : 'Đang hiệu lực') : contracts.length === 0 ? 'Chưa có hợp đồng' : 'Chưa có HĐ hiệu lực';
+    return e;
+  }
+  function linkedTo(db, row) {
+    if (s(row, 'kind') !== 'files' || !s(row, 'recordId')) return row;
+    var target = db.record(s(row, 'recordId'));
+    row.linkedTo = !target ? 'Hồ sơ' : s(target, 'kind') === 'contracts' ? 'HĐ ' + s(target, 'number') : s(target, 'kind') === 'discipline' ? 'Kỷ luật ' + s(target, 'number') : s(target, 'kind') === 'salary' ? 'Lương ' + s(target, 'effectiveDate') : 'Công tác ' + s(target, 'effectiveDate');
+    return row;
+  }
+  function publicRecord(db, row, privileged) { return Domain.safe(s(row, 'kind') === 'employees' ? employee(db, row) : linkedTo(db, Domain.display(row, db)), privileged); }
+  function dossier(db, id, privileged) {
+    var raw = db.record(id); if (s(raw, 'kind') !== 'employees') fail('Không tìm thấy nhân viên.', 404);
+    var result = { employee: Domain.safe(employee(db, raw), privileged) }, timeline = [];
+    ['contracts', 'statuses', 'salary', 'discipline', 'files'].forEach(function (kind) {
+      if (!privileged && ['salary', 'discipline', 'files'].indexOf(kind) >= 0) return;
+      var records = forEmployee(db, kind, id).map(function (x) { return publicRecord(db, x, privileged); }); result[kind] = records;
+      if (kind === 'files') return;
+      records.forEach(function (x) {
+        var date = s(x, kind === 'contracts' ? 'startDate' : kind === 'discipline' ? 'eventDate' : 'effectiveDate');
+        var title = kind === 'contracts' ? s(x, 'type') + ' · ' + s(x, 'number') : kind === 'statuses' ? s(x, 'eventType') || s(x, 'status') : kind === 'salary' ? 'Điều chỉnh lương' : 'Kỷ luật / sự cố';
+        timeline.push({ id: s(x, 'id'), kind: kind, date: date, title: title, detail: kind === 'statuses' ? ['department', 'position', 'reason'].map(function (key) { return s(x, key); }).filter(Boolean).join(' · ') : kind === 'discipline' ? s(x, 'title') : kind === 'contracts' ? s(x, 'state') : s(x, 'notes'), future: Domain.date(date) && date > today() ? 'Chưa đến hiệu lực' : '' });
+      });
+    });
+    result.timeline = timeline.sort(function (a, b) { return Domain.compare(b.date, a.date); }); return result;
+  }
+  function dashboard(db, privileged) {
+    var employees = db.records('employees').map(function (x) { return employee(db, x); }), tasks = [], warn = Number(db.rules().warningDays || 60);
+    function task(e, group, title, date, recordId, targetKind) { tasks.push({ id: group + ':' + e.id + ':' + recordId, employeeId: e.id, employeeName: s(e, 'code') + ' — ' + s(e, 'name'), department: s(e, 'department'), category: group, title: title, date: date, recordId: recordId, targetKind: targetKind }); }
+    employees.filter(function (e) { return ['Đang làm', 'Thử việc'].indexOf(s(e, 'status')) >= 0; }).forEach(function (e) {
+      var contracts = forEmployee(db, 'contracts', e.id).filter(function (x) { return s(x, 'type') !== 'Phụ lục'; }), current = contracts.filter(function (x) { return Domain.contractState(x) === 'Đang hiệu lực'; });
+      current.filter(function (c) { return Domain.d(c, 'endDate') && Domain.diffDays(c.endDate, today()) <= warn; }).forEach(function (c) { task(e, 'Sắp hết hạn', 'Hợp đồng ' + s(c, 'number') + ' sắp hết hạn', s(c, 'endDate'), c.id, 'contracts'); });
+      if (!current.length) { var expired = contracts.some(function (c) { return Domain.contractState(c) === 'Hết hạn'; }); task(e, expired ? 'Chưa có HĐ hiệu lực' : 'Chưa ký hợp đồng', expired ? 'Hợp đồng cũ hết hạn; kiểm tra hợp đồng nối tiếp' : 'Nhân viên chưa có hợp đồng đang hiệu lực', '', s(contracts[0], 'id'), 'contracts'); }
+      if (current.length > 1) task(e, 'Chồng lấn hợp đồng', 'Có nhiều hợp đồng cùng hiệu lực', '', current[0].id, 'contracts');
+      if (s(e, 'status') === 'Thử việc' && Domain.d(e, 'probationEnd') && Domain.diffDays(e.probationEnd, today()) <= warn) task(e, 'Kết thúc thử việc', 'Đánh giá / tiếp nhận chính thức', e.probationEnd, '', 'statuses');
+      if (privileged) forEmployee(db, 'discipline', e.id).filter(function (d) { return ['Đã hoàn tất', 'Đã có quyết định'].indexOf(s(d, 'caseStatus')) < 0; }).forEach(function (d) { task(e, 'Kỷ luật cần xử lý', s(d, 'title'), s(d, 'eventDate'), d.id, 'discipline'); });
+    });
+    var counts = Object.create(null); employees.filter(function (e) { return s(e, 'status') !== 'Đã nghỉ'; }).forEach(function (e) { var key = s(e, 'department') || 'Chưa phân phòng ban'; counts[key] = (counts[key] || 0) + 1; });
+    return { total: employees.length, active: employees.filter(function (e) { return s(e, 'status') === 'Đang làm'; }).length, probation: employees.filter(function (e) { return s(e, 'status') === 'Thử việc'; }).length, left: employees.filter(function (e) { return s(e, 'status') === 'Đã nghỉ'; }).length, departments: Object.keys(counts).map(function (key) { return { name: key, count: counts[key] }; }).sort(function (a, b) { return b.count - a.count; }), tasks: tasks };
+  }
+  function canonical(node) {
+    if (Array.isArray(node)) return node.map(canonical);
+    if (node && typeof node === 'object') { var result = {}; Object.keys(node).sort().forEach(function (key) { result[key] = canonical(node[key]); }); return result; }
+    return node;
+  }
+  function hash(value) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(canonical(value)), Utilities.Charset.UTF_8).map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('').toUpperCase(); }
+  function auditRows(db) { return typeof db.auditRows === 'function' ? db.auditRows() : db.audits || []; }
+  function replay(db, requestId, requestHash) {
+    var match = auditRows(db).find(function (a) { return a.action === 'Workflow' && a.target === requestId; }); if (!match) return null;
+    var saved = typeof match.after_json === 'string' ? JSON.parse(match.after_json) : clone(match.after_json || match.after);
+    if (s(saved, 'requestHash') !== requestHash) fail('Yêu cầu này đã hoàn tất với nội dung khác. Tải lại hồ sơ trước khi tạo lần điều chỉnh mới.', 409);
+    return saved;
+  }
+  function bumpEmployee(db, id, actor, action) {
+    var row = db.record(id); if (s(row, 'kind') !== 'employees') return;
+    var before = clone(row); row = clone(row); row.version = Number(row.version) + 1; row.updatedAt = nowIso(); db.put(row); db.audit(actor, action, id, before, row);
+  }
+  function prepare(db, input) {
+    var operation = s(input, 'operation');
+    if (['contract', 'transfer', 'salary', 'leave', 'discipline'].indexOf(operation) < 0) fail('Nghiệp vụ không hợp lệ.');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s(input, 'requestId'))) fail('Thiếu mã yêu cầu hợp lệ.');
+    var raw = db.record(s(input, 'employeeId')); if (s(raw, 'kind') !== 'employees') fail('Không tìm thấy nhân viên.');
+    if (s(raw, 'version') !== s(input, 'expectedEmployeeVersion')) fail('Hồ sơ hoặc nghiệp vụ liên quan vừa thay đổi. Tải lại hồ sơ rồi lập lại đề xuất.', 409);
+    if (!input.data || Array.isArray(input.data) || typeof input.data !== 'object') fail('Thiếu thông tin nghiệp vụ.');
+    var data = clone(input.data), employeeBefore = employee(db, raw), assignmentError = Operations.validateAssignment(data, db, employeeBefore);
+    if (assignmentError) fail(assignmentError);
+    var date = s(data, operation === 'contract' ? 'startDate' : operation === 'discipline' ? 'eventDate' : 'effectiveDate'); if (!Domain.date(date)) fail('Cần ngày hiệu lực hợp lệ.');
+    var employeeId = raw.id, prepared = [], taskSourceId = '';
+    function record(kind, value, existingId) {
+      var old = existingId ? db.record(existingId) : null;
+      if (existingId && (s(old, 'kind') !== kind || s(old, 'employeeId') !== employeeId)) fail('Bản ghi liên kết không thuộc nhân viên này.');
+      var body = old ? clone(old) : {}; Object.keys(value).forEach(function (key) { body[key] = clone(value[key]); });
+      body.id = existingId || uid(); body.kind = kind; body.employeeId = employeeId; body.version = Number(old ? old.version : 0) + 1; body.updatedAt = nowIso(); body.workflowId = s(input, 'requestId');
+      ['state', 'remainingDays', 'overlap'].forEach(function (key) { delete body[key]; });
+      prepared.push({ kind: kind, body: body, before: old ? clone(old) : null }); return body;
+    }
+    function copy(keys) { var body = {}; keys.split(' ').forEach(function (key) { if (data[key] !== undefined && data[key] !== null) body[key] = clone(data[key]); }); return body; }
+    function salary(sourceId, existingId) { var body = copy('currentSalary baseSalary kpi allowance notes'); body.effectiveDate = date; body.sourceRecordId = sourceId; if (!s(body, 'currentSalary')) fail('Đồng bộ lương cần nhập tổng lương.'); return record('salary', body, existingId); }
+    if (operation === 'contract') {
+      var contractId = s(data, 'id'), old = contractId ? db.record(contractId) : null;
+      if (old && s(old, 'version') !== s(data, 'version')) fail('Hợp đồng vừa thay đổi. Tải lại trước khi lưu.', 409);
+      var body = copy('number unit type parentNumber signed signedDate startDate endDate currentSalary baseSalary kpi allowance insuranceSalary notes department departmentId position positionId predecessorId');
+      if (s(body, 'predecessorId')) { var predecessor = db.record(s(body, 'predecessorId')); if (s(predecessor, 'kind') !== 'contracts' || s(predecessor, 'employeeId') !== employeeId || s(predecessor, 'id') === contractId) fail('Hợp đồng tiền nhiệm không hợp lệ hoặc không thuộc nhân viên này.'); }
+      var contract = record('contracts', body, contractId || null);
+      if ((s(data, 'syncWork') === 'Có' || s(data, 'syncSalary') === 'Có') && s(body, 'signed') !== 'Đã ký') fail('Chỉ cập nhật công tác/lương khi hợp đồng đã ký.');
+      if (s(data, 'syncWork') === 'Có') {
+        var work = { effectiveDate: date, status: s(body, 'type') === 'Thử việc' ? 'Thử việc' : 'Đang làm', department: s(body, 'department'), departmentId: s(body, 'departmentId'), position: s(body, 'position'), positionId: s(body, 'positionId'), reason: 'Theo hợp đồng ' + s(body, 'number'), eventType: 'Ký hợp đồng', sourceRecordId: contract.id };
+        contract.workRecordId = record('statuses', work, s(old, 'workRecordId') || null).id;
+      } else if (s(old, 'workRecordId')) fail('Hợp đồng đã liên kết công tác. Giữ tùy chọn cập nhật công tác để không lệch dữ liệu.');
+      if (s(data, 'syncSalary') === 'Có') contract.salaryRecordId = salary(contract.id, s(old, 'salaryRecordId') || null).id;
+      else if (s(old, 'salaryRecordId')) fail('Hợp đồng đã liên kết lương. Giữ tùy chọn cập nhật lương.');
+      if (s(body, 'signed') === 'Đã ký' && s(body, 'type') !== 'Phụ lục' && (!old || s(old, 'signed') !== 'Đã ký')) taskSourceId = contract.id;
+    } else if (operation === 'transfer' || operation === 'leave') {
+      var statusBody = copy('effectiveDate department departmentId position positionId reason number eventType status');
+      if (operation === 'leave') { statusBody.status = 'Đã nghỉ'; statusBody.eventType = 'Nghỉ việc'; } else if (!s(statusBody, 'eventType')) statusBody.eventType = 'Điều chuyển';
+      if (!s(statusBody, 'reason')) fail('Cần lý do hoặc căn cứ quyết định.');
+      var status = record('statuses', statusBody);
+      if (operation === 'transfer' && s(data, 'syncSalary') === 'Có') salary(status.id);
+      if (operation === 'leave') {
+        taskSourceId = status.id;
+        if (s(data, 'closeContracts') === 'Có') db.records('contracts').filter(function (x) { return s(x, 'employeeId') === employeeId && s(x, 'type') !== 'Phụ lục' && s(x, 'signed') === 'Đã ký' && (s(x, 'terminated') !== 'Có' || (Domain.d(x, 'terminationDate') && Domain.d(x, 'terminationDate') > date)) && (!Domain.d(x, 'endDate') || Domain.d(x, 'endDate') >= date); }).forEach(function (oldContract) { record('contracts', { terminated: 'Có', terminationDate: date, terminationReason: s(statusBody, 'reason'), terminationSourceId: status.id }, oldContract.id); });
+      }
+    } else if (operation === 'salary') salary('');
+    else {
+      var caseId = s(data, 'id'), previousCase = caseId ? db.record(caseId) : null;
+      if (previousCase && s(previousCase, 'version') !== s(data, 'version')) fail('Vụ việc vừa thay đổi. Tải lại trước khi lưu.', 409);
+      var caseBody = copy('title eventDate number decisionDate effectiveDate measure handler notes caseStatus');
+      if (!s(caseBody, 'caseStatus')) caseBody.caseStatus = 'Đang xác minh';
+      if (['Đang xác minh', 'Chờ quyết định', 'Đã có quyết định', 'Đã hoàn tất'].indexOf(s(caseBody, 'caseStatus')) < 0) fail('Tiến độ xử lý vụ việc không hợp lệ.');
+      record('discipline', caseBody, caseId || null);
+    }
+    prepared.forEach(function (r) { var error = Domain.validate(r.kind, r.body, db, r.body.id); if (error) fail(error); });
+    return { requestId: s(input, 'requestId'), hash: hash(input), employeeId: employeeId, operation: operation, date: date, data: data, employeeBefore: employeeBefore, records: prepared, taskSourceId: taskSourceId };
+  }
+  function apply(db, plan, actor) {
+    var current = db.record(plan.employeeId);
+    if (s(current, 'kind') !== 'employees' || s(current, 'version') !== s(plan.employeeBefore, 'version')) fail('Hồ sơ vừa được cập nhật. Chưa áp dụng đề xuất; hãy làm mới và lập lại từ dữ liệu mới.', 409);
+    // Validate every dependency before making any in-memory mutation.
+    plan.records.forEach(function (record) { var row = db.record(record.body.id); if (!record.before ? !!row : !row || s(row, 'version') !== s(record.before, 'version')) fail('Một bản ghi liên kết vừa thay đổi. Chưa áp dụng nghiệp vụ.', 409); });
+    plan.records.forEach(function (record) { db.put(clone(record.body)); db.audit(actor, 'Nghiệp vụ ' + plan.operation, record.body.id, record.before || '', record.body); });
+    if (plan.taskSourceId) Operations.addWorkflowTasks(db, plan.employeeId, plan.operation, plan.date, plan.taskSourceId, actor);
+    bumpEmployee(db, plan.employeeId, actor, 'Liên kết nghiệp vụ ' + plan.operation);
+    var result = { employeeId: plan.employeeId, operation: plan.operation, count: plan.records.length, requestHash: plan.hash, recordIds: plan.records.map(function (record) { return record.body.id; }) };
+    db.audit(actor, 'Workflow', plan.requestId, '', result); return result;
+  }
+  function route(ctx, db, path, method, body) {
+    if (path === 'workspace' && method === 'GET') {
+      var result = dashboard(db, ctx.role !== 'viewer');
+      if (ctx.role !== 'viewer') { Approvals.appendReminders(result, db, ctx); Operations.appendTaskReminders(result, db); }
+      return result;
+    }
+    var match = /^employees\/([^/]+)\/dossier$/.exec(path);
+    if (match && method === 'GET') {
+      var detail = dossier(db, match[1], ctx.role !== 'viewer');
+      if (ctx.role !== 'viewer') { detail.approvals = Approvals.visible(db, ctx).filter(function (x) { return x.employeeId === match[1]; }); detail.tasks = Operations.tasks(db, match[1]); }
+      return detail;
+    }
+    if (path === 'workflows' && method === 'POST') {
+      if (ctx.role !== 'admin') fail('Nghiệp vụ cần được gửi đề xuất để quản trị viên phê duyệt.', 403);
+      if (db.records('approvals').some(function (x) { return s(x, 'requestId') === s(body, 'requestId'); })) fail('Mã yêu cầu thuộc một đề xuất. Xử lý tại mục Đề xuất & phê duyệt.', 409);
+      var previous = replay(db, s(body, 'requestId'), hash(body));
+      return previous || apply(db, prepare(db, body), ctx.username);
+    }
+    return undefined;
+  }
+  return { employee: employee, publicRecord: publicRecord, dossier: dossier, dashboard: dashboard, hash: hash, requestHash: hash, replay: replay, auditRows: auditRows, bumpEmployee: bumpEmployee, prepare: prepare, apply: apply, route: route };
+})();

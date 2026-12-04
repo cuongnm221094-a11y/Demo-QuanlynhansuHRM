@@ -1,0 +1,28 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: ga
+      - name: Build release ZIP
+        shell: pwsh
+        run: ./Build-Windows.ps1
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/BaoLai-HR-*-win-x64.zip
+          archive: false
+          if-no-files-found: error

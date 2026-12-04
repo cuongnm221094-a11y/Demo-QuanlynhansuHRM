@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWPF>true</UseWPF><AssemblyName>BaoLai.HR</AssemblyName><Version>3.4.0</Version></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Server/Server.csproj"/></ItemGroup>
+</Project>

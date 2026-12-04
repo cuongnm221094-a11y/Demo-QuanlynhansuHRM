@@ -1,0 +1,14 @@
+BẢO LAI HR · BỘ CÀI WINDOWS X64
+
+1. Giải nén toàn bộ tệp ZIP.
+2. Mở BaoLai.HR.exe để dùng ngay, hoặc nhấp đúp Cai-Bao-Lai-HR.cmd để cài cho tài khoản Windows hiện tại và tạo lối tắt.
+3. Trong Cài đặt, chọn kho dữ liệu và chỉnh tên hoặc logo nếu cần.
+
+TRỰC TUYẾN · GOOGLE
+Nếu đã có kho của công ty, nhập địa chỉ /exec và tệp JSON Desktop do quản trị cung cấp. Nếu muốn tự tạo kho trong Gmail của mình, mở THIET-LAP-GOOGLE.html. Hai tệp dùng khi thiết lập Apps Script nằm trong thư mục Google của bộ cài.
+
+NGOẠI TUYẾN · MÁY NÀY
+Lần đầu, tạo tài khoản quản trị cục bộ từ màn hình đăng nhập. Hồ sơ và tài liệu lưu trong %LOCALAPPDATA%\BaoLaiHR\Offline.
+
+CẬP NHẬT
+Đóng bản đang chạy trước khi cài lại. Cấu hình đăng nhập và kho dữ liệu nằm trong hồ sơ Windows của bạn.

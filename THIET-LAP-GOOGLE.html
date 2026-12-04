@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tự kết nối Google Sheets và Drive · Bảo Lai HR</title>
+  <style>
+    :root { color-scheme: light; --ink:#172e3b; --sub:#425c66; --accent:#0b675e; --line:#dce9e8; --canvas:#f2f7f6; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--canvas); color:var(--ink); font:16px/1.62 "Segoe UI",system-ui,sans-serif; }
+    main { max-width:900px; margin:36px auto; background:white; border:1px solid var(--line); border-radius:18px; overflow:hidden; }
+    header { color:#fff; background:#123e40; padding:38px 42px 32px; }
+    header p { color:#dcf3ee; margin:10px 0 0; }
+    h1 { margin:0; font-size:clamp(25px,4vw,36px); line-height:1.15; }
+    h2 { margin:28px 0 8px; color:#144d48; font-size:23px; line-height:1.25; }
+    p { margin:8px 0 13px; }
+    .content { padding:22px 42px 37px; }
+    nav { display:flex; flex-wrap:wrap; gap:6px 16px; margin-bottom:18px; }
+    a { color:var(--accent); text-underline-offset:3px; overflow-wrap:anywhere; }
+    a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    .note { padding:15px 18px; background:#ebf6f3; border-left:4px solid var(--accent); border-radius:5px; }
+    ol { padding-left:26px; }
+    li { margin:9px 0; }
+    code { background:#eff5f4; padding:2px 4px; border-radius:3px; font-size:.9em; overflow-wrap:anywhere; }
+    dt { margin-top:12px; font-weight:650; }
+    dd { margin:3px 0 0; color:var(--sub); }
+    .refs { color:var(--sub); font-size:.9em; }
+    @media(max-width:640px) { main { margin:0; border:0; border-radius:0; } header,.content { padding:24px 18px; } }
+    @media print { body { background:#fff; } main { margin:0; max-width:none; border:0; } header { color:#172e3b; background:white; } header p { color:#425c66; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tự kết nối Google Sheets và Drive</h1>
+    <p>Hướng dẫn dành cho người muốn quản lý kho dữ liệu Bảo Lai HR trong tài khoản Google của mình.</p>
+  </header>
+  <div class="content">
+    <nav aria-label="Mục lục">
+      <a href="#oauth">Tạo cấu hình Google</a>
+      <a href="#apps-script">Tạo Apps Script</a>
+      <a href="#deploy">Tạo kho và triển khai</a>
+      <a href="#connect">Kết nối trên Windows</a>
+      <a href="#existing">Đưa dữ liệu sẵn có vào</a>
+      <a href="#troubleshooting">Xử lý lỗi</a>
+    </nav>
+    <p class="note">Chủ kho làm bước 1–3 một lần bằng Gmail của mình. Apps Script tạo một bảng tính riêng tư với các tab đúng cấu trúc của phần mềm, cùng một thư mục Drive để lưu tài liệu. Mỗi người dùng đăng nhập bằng Gmail đã được cấp quyền ở bước 4.</p>
+    <p>Chuẩn bị bộ cài Windows đã giải nén, trong đó có <code>BaoLai.HR.exe</code>, <code>Google/BaoLaiGoogle.gs</code> và <code>Google/appsscript.json</code>. Nếu tải mã nguồn, hãy build EXE trước để lấy các tệp này trong thư mục phát hành ở <code>dist</code>.</p>
+
+    <section id="oauth">
+      <h2>1. Tạo cấu hình đăng nhập Google</h2>
+      <ol>
+        <li>Đăng nhập <a href="https://console.cloud.google.com/">Google Cloud Console</a> bằng Gmail sẽ làm chủ kho. Tạo một dự án, ví dụ <strong>HR Công ty ABC</strong>. Ghi lại <strong>Project number</strong> trong thông tin dự án. Đây là dãy số của dự án.</li>
+        <li>Ở <strong>APIs &amp; Services → Library</strong>, tìm và bật <strong>Google Sheets API</strong> và <strong>Google Drive API</strong> trong dự án vừa chọn.</li>
+        <li>Vào <strong>Google Auth Platform</strong>, hoàn tất phần <strong>Branding</strong> với tên ứng dụng, email hỗ trợ và email liên hệ. Trong <strong>Audience</strong>, chọn <strong>External</strong> nếu dùng Gmail cá nhân. Nếu ứng dụng đang ở chế độ <strong>Testing</strong>, thêm Gmail chủ kho và các Gmail sẽ đăng nhập vào <strong>Test users</strong>.</li>
+        <li>Vào <strong>Clients → Create client</strong>, chọn loại <strong>Desktop app</strong> và tạo. Tải JSON cấu hình Desktop về máy. Mở bản JSON bằng Notepad và sao chép giá trị <code>client_id</code>, có đuôi <code>.apps.googleusercontent.com</code>.</li>
+      </ol>
+      <p class="refs">Tham khảo <a href="https://developers.google.com/identity/protocols/oauth2/native-app#creatingcred">tạo thông tin đăng nhập cho ứng dụng máy tính</a> và <a href="https://developers.google.com/workspace/guides/configure-oauth-consent">thiết lập màn hình đồng ý của Google</a>.</p>
+    </section>
+
+    <section id="apps-script">
+      <h2>2. Tạo dự án Apps Script</h2>
+      <ol>
+        <li>Mở <a href="https://script.google.com/home">Apps Script</a> bằng Gmail chủ kho. Chọn <strong>New project</strong> và đặt tên để dễ nhận ra.</li>
+        <li>Mở <code>Google/BaoLaiGoogle.gs</code> trong bộ cài bằng Notepad. Sao chép toàn bộ sang tệp <strong>Code.gs</strong> trong Apps Script, thay phần mã mẫu rồi lưu.</li>
+        <li>Mở <strong>Project Settings</strong>, bật <strong>Show “appsscript.json” manifest file in editor</strong>. Quay về <strong>Editor</strong>, mở <strong>appsscript.json</strong> và thay nội dung bằng tệp cùng tên trong thư mục <code>Google</code>. Tệp này khai báo dịch vụ Google Sheets nâng cao mà mã nguồn sử dụng.</li>
+        <li>Trong <strong>Project Settings → Google Cloud Platform (GCP) Project → Change project</strong>, nhập <strong>Project number</strong> ở bước 1 rồi xác nhận.</li>
+        <li>Ở <strong>Project Settings → Script properties</strong>, thêm thuộc tính có tên <code>GOOGLE_CLIENT_ID</code>. Dán giá trị <code>client_id</code> ở bước 1 và lưu.</li>
+      </ol>
+      <p class="refs">Tham khảo <a href="https://developers.google.com/apps-script/guides/cloud-platform-projects">gắn Apps Script với dự án Google Cloud</a> và <a href="https://developers.google.com/apps-script/guides/services/advanced">bật dịch vụ nâng cao</a>.</p>
+    </section>
+
+    <section id="deploy">
+      <h2>3. Tạo kho và lấy đường dẫn kết nối</h2>
+      <ol>
+        <li>Trong trình chỉnh sửa Apps Script, chọn hàm <code>setupNewWorkspace</code> ở cạnh nút <strong>Run</strong> rồi bấm <strong>Run</strong>. Google sẽ yêu cầu chủ kho xem và cấp quyền để tạo bảng tính và thư mục Drive. Kiểm tra đúng tên dự án và Gmail trước khi xác nhận.</li>
+        <li>Chạy <code>workspaceInformation</code> để xem kết quả trong <strong>Execution log</strong>. Khi <code>ready</code> là <code>true</code>, dùng giá trị <code>spreadsheet</code> và <code>folder</code> để mở kho vừa tạo. Giữ chế độ chia sẻ của các tệp dữ liệu ở <strong>Restricted / Bị hạn chế</strong>.</li>
+        <li>Chọn <strong>Deploy → New deployment → Web app</strong>. Đặt <strong>Execute as</strong> thành <strong>Me</strong> và <strong>Who has access</strong> thành <strong>Anyone</strong>. Mục <strong>Anyone</strong> cho phép file EXE gửi yêu cầu đến địa chỉ dịch vụ. Phần mềm kiểm tra danh tính Google và danh sách tài khoản được phép trước khi cho đọc hoặc ghi dữ liệu.</li>
+        <li>Bấm <strong>Deploy</strong> và sao chép <strong>Web app URL</strong> kết thúc bằng <code>/exec</code>. Mở URL bằng trình duyệt để kiểm tra. Kết quả đúng là thông tin phiên bản dịch vụ Bảo Lai HR và <code>needsSetup: false</code>.</li>
+      </ol>
+      <p class="refs">Tham khảo <a href="https://developers.google.com/apps-script/guides/web#deploy_a_script_as_a_web_app">triển khai Web app</a> và <a href="https://developers.google.com/apps-script/manifest/web-app-api-executable">quyền truy cập và tài khoản thực thi</a>.</p>
+    </section>
+
+    <section id="connect">
+      <h2>4. Kết nối phần mềm và cấp quyền cho người dùng</h2>
+      <ol>
+        <li>Mở <strong>BaoLai.HR.exe</strong>. Trong <strong>Cài đặt</strong>, chọn <strong>Trực tuyến · Google</strong>.</li>
+        <li>Dán URL <code>/exec</code> vào ô <strong>Địa chỉ kết nối Google của công ty</strong>. Chọn <strong>Nhập file cấu hình đăng nhập Google…</strong> và mở JSON Desktop ở bước 1.</li>
+        <li>Bấm <strong>Đăng nhập bằng Google</strong>. Đăng nhập bằng Gmail chủ kho trong trình duyệt rồi quay lại phần mềm. Vào <strong>Tài khoản</strong> để thêm Gmail của từng người và chọn vai trò thích hợp.</li>
+        <li>Gửi riêng URL <code>/exec</code> và JSON Desktop cho những người được cấp quyền. Trên máy của họ, lặp lại bước kết nối và đăng nhập bằng Gmail riêng. Họ làm việc qua phần mềm, với quyền đã được cấp trong mục <strong>Tài khoản</strong>.</li>
+      </ol>
+      <p>Trước khi nhập dữ liệu thật, thử thêm một hồ sơ mẫu trên máy đầu tiên và xác nhận máy thứ hai thấy hồ sơ đó sau khi đồng bộ hoặc bấm <strong>Làm mới</strong>. Giữ JSON Desktop, tệp phiên đăng nhập, bản sao lưu và dữ liệu nhân sự ngoài kho mã nguồn GitHub.</p>
+    </section>
+
+    <section id="existing">
+      <h2>Nếu đã có danh sách nhân viên trên Google Sheets</h2>
+      <ol>
+        <li>Tạo kho Bảo Lai HR theo các bước trên. Kho có cấu trúc riêng để liên kết nhân viên, hợp đồng, công tác và tài liệu.</li>
+        <li>Trong Google Sheets đang dùng, chọn <strong>File → Download → Microsoft Excel (.xlsx)</strong>.</li>
+        <li>Trong phần mềm, vào <strong>Nhân viên → Nhập Excel → Tải mẫu Excel</strong>. Chuyển các cột hồ sơ cần dùng vào mẫu, giữ mã nhân viên và họ tên. Chọn file đã điền rồi xác nhận nhập các dòng hợp lệ. Nếu có file <code>Ho-so-can-sua-…xlsx</code>, sửa theo các ô được đánh dấu và nhập lại file đó.</li>
+      </ol>
+      <p>Luồng Excel ở trên nhập hồ sơ nhân viên. Khai báo hợp đồng, công tác và tài liệu qua các màn hình tương ứng. Bảng tính nguồn được dùng để lấy dữ liệu ban đầu, còn các thay đổi sau đó được lưu vào kho của ứng dụng.</p>
+    </section>
+
+    <section id="troubleshooting">
+      <h2>Xử lý lỗi thường gặp</h2>
+      <dl>
+        <dt>Phần mềm báo địa chỉ kết nối sai</dt>
+        <dd>Dùng Web app URL dạng <code>https://script.google.com/macros/s/.../exec</code> trong <strong>Manage deployments</strong>. Đường dẫn Google Sheets dùng để xem bảng tính, còn URL <code>/exec</code> dùng trong phần mềm.</dd>
+        <dt>Apps Script báo thiếu Sheets hoặc chưa bật API</dt>
+        <dd>Kiểm tra nội dung <code>appsscript.json</code>, dự án Google Cloud đang gắn với script và trạng thái hai API trong đúng dự án đó.</dd>
+        <dt>Đã tạo tệp trên Drive nhưng thiết lập bị gián đoạn</dt>
+        <dd>Dùng đúng Gmail chủ kho, chạy <code>finishWorkspaceSetup</code>, sau đó kiểm tra <code>workspaceInformation</code>. Bước tiếp tục dùng lại tài nguyên đã tạo.</dd>
+        <dt>Google báo ứng dụng chưa xác minh hoặc tài khoản bị chặn</dt>
+        <dd>Kiểm tra đúng tên ứng dụng OAuth, đúng Gmail và danh sách <strong>Test users</strong> trong Google Auth Platform. Với Google Workspace của tổ chức, hỏi quản trị viên nếu chính sách của tổ chức chặn đăng nhập hoặc lựa chọn <strong>Anyone</strong>.</dd>
+        <dt>Google đã xác thực nhưng phần mềm báo chưa cấp quyền</dt>
+        <dd>Chủ kho vào <strong>Tài khoản</strong> để kiểm tra email và trạng thái hoạt động. Đăng nhập lại bằng đúng Gmail đã được cấp quyền.</dd>
+      </dl>
+    </section>
+  </div>
+</main>
+</body>
+</html>
