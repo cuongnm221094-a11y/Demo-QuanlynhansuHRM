@@ -67,25 +67,33 @@ public sealed class PayrollWindow : Window
         if (rules?["standardWorkDays"]?.ToString() is { Length: > 0 } sw) stdDaysBox.Text = sw;
         if (rules?["taxRegime"]?.ToString() == "2020") { taxRegimeBox.SelectedIndex = 1; annualRegimeBox.SelectedIndex = 1; }
 
-        var root = new DockPanel { Margin = new Thickness(20) }; Content = root;
-        var head = new StackPanel { Margin = new Thickness(0, 0, 0, 10) }; DockPanel.SetDock(head, Dock.Top); root.Children.Add(head);
-        head.Children.Add(Ui.Text("Bảng lương tháng, Phân bổ Kế toán & Quyết toán Thuế TNCN", 24, Ui.Ink, true));
-        head.Children.Add(new TextBlock
+        var root = new DockPanel { Background = Ui.Brush(Ui.Canvas) }; Content = root;
+        var topBanner = new Border { Background = Brushes.White, BorderBrush = Ui.Brush(Ui.Line), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(22, 13, 22, 10), Effect = Ui.SoftShadow(10, 1, 0.04) };
+        DockPanel.SetDock(topBanner, Dock.Top); root.Children.Add(topBanner);
+        var head = new StackPanel(); topBanner.Child = head;
+        var titleDock = new DockPanel(); head.Children.Add(titleDock);
+        var modIcon = Ui.IconBadge("\uE8EF", "#D97706", "#FFFBEB", 40, 18, 11); modIcon.Margin = new Thickness(0, 0, 12, 0);
+        DockPanel.SetDock(modIcon, Dock.Left); titleDock.Children.Add(modIcon);
+        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; titleDock.Children.Add(titleStack);
+        titleStack.Children.Add(Ui.Text("AMIS TIỀN LƯƠNG  /  BẢNG LƯƠNG · HẠCH TOÁN · QUYẾT TOÁN THUẾ TNCN", 10, "#D97706", true));
+        titleStack.Children.Add(Ui.Text("Bảng lương tháng, Phân bổ Kế toán & Quyết toán Thuế TNCN", 20, Ui.Ink, true));
+        titleStack.Children.Add(new TextBlock
         {
-            Text = "Liên thông toàn diện từ Hồ sơ nhân sự gốc: Chấm công, Nghỉ phép, Tăng ca OT (miễn thuế phần chênh lệch), % KPI đánh giá, Tạm ứng, BHXH và Thuế TNCN (chuẩn Luật 2026 5 bậc 15,5tr/6,2tr hoặc 2020 7 bậc).",
-            Foreground = Ui.Brush(Ui.Muted), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6)
+            Text = "Liên thông từ Hồ sơ nhân sự gốc: Chấm công, Nghỉ phép, Tăng ca OT (miễn thuế phần chênh lệch), % KPI, Tạm ứng, BHXH và Thuế TNCN (Luật 2026 5 bậc 15,5tr/6,2tr hoặc 2020 7 bậc).",
+            Foreground = Ui.Brush(Ui.Muted), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
         });
         head.Children.Add(feedback);
 
-        tabs.Items.Add(new TabItem { Header = "1. Bảng lương tháng & Phiếu lương", Content = BuildPayrollTab(), Padding = new Thickness(12, 8, 12, 8), FontSize = 12.5 });
-        tabs.Items.Add(new TabItem { Header = "2. Phân bổ chi phí & Hạch toán Kế toán", Content = BuildAllocationTab(), Padding = new Thickness(12, 8, 12, 8), FontSize = 12.5 });
-        tabs.Items.Add(new TabItem { Header = "3. Quyết toán Thuế TNCN năm (05/QTT)", Content = BuildAnnualTaxTab(), Padding = new Thickness(12, 8, 12, 8), FontSize = 12.5 });
+        tabs.Items.Add(new TabItem { Header = "1. Bảng lương tháng & Phiếu lương", Content = BuildPayrollTab(), Padding = new Thickness(14, 9, 14, 9), FontSize = 12.5 });
+        tabs.Items.Add(new TabItem { Header = "2. Phân bổ chi phí & Hạch toán Kế toán", Content = BuildAllocationTab(), Padding = new Thickness(14, 9, 14, 9), FontSize = 12.5 });
+        tabs.Items.Add(new TabItem { Header = "3. Quyết toán Thuế TNCN năm (05/QTT)", Content = BuildAnnualTaxTab(), Padding = new Thickness(14, 9, 14, 9), FontSize = 12.5 });
         tabs.SelectionChanged += async (_, e) =>
         {
             if (e.Source == tabs && tabs.SelectedIndex == 2 && annualReport == null)
                 await Guard(ReloadAnnualTax);
         };
-        root.Children.Add(tabs);
+        var bodyWrap = new Border { Margin = new Thickness(18, 10, 18, 16), Child = tabs };
+        root.Children.Add(bodyWrap);
     }
 
     UIElement BuildPayrollTab()

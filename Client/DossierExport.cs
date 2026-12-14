@@ -228,22 +228,22 @@ public static class DossierExport
         sb.AppendLine("""
             <style>
               * { box-sizing: border-box; }
-              body { font-family: "Segoe UI", system-ui, sans-serif; color: #172B39; background: #F4F7FA; margin: 0; padding: 24px; line-height: 1.5; }
-              .page { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #DCE6ED; border-radius: 12px; padding: 32px 36px; }
-              .topbar { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0F665E; padding-bottom: 16px; margin-bottom: 20px; }
-              .brand { font-size: 12px; font-weight: 700; color: #0F665E; text-transform: uppercase; letter-spacing: .05em; }
+              body { font-family: "Segoe UI", system-ui, sans-serif; color: #1F2937; background: #F1F4F9; margin: 0; padding: 24px; line-height: 1.5; }
+              .page { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #E5E7EB; border-radius: 12px; padding: 32px 36px; }
+              .topbar { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563EB; padding-bottom: 16px; margin-bottom: 20px; }
+              .brand { font-size: 12px; font-weight: 700; color: #2563EB; text-transform: uppercase; letter-spacing: .05em; }
               h1 { margin: 6px 0 4px; font-size: 26px; }
-              .sub { color: #506574; font-size: 13px; }
-              .badge { display: inline-block; padding: 4px 10px; border-radius: 6px; background: #E8F4F0; color: #0F665E; font-weight: 600; font-size: 12px; }
-              .print-btn { background: #0F665E; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
-              h2 { font-size: 15px; color: #0F665E; border-bottom: 1px solid #E5EAF3; padding-bottom: 6px; margin: 22px 0 12px; }
+              .sub { color: #64748B; font-size: 13px; }
+              .badge { display: inline-block; padding: 4px 10px; border-radius: 10px; background: #EBF3FF; color: #2563EB; font-weight: 600; font-size: 12px; }
+              .print-btn { background: #2563EB; color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+              h2 { font-size: 15px; color: #1D4ED8; border-bottom: 1px solid #E5E7EB; padding-bottom: 6px; margin: 22px 0 12px; }
               .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
               .kv { font-size: 13px; }
-              .k { color: #506574; font-size: 11px; display: block; }
+              .k { color: #64748B; font-size: 11px; display: block; }
               .v { font-weight: 600; }
               table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
-              th, td { border: 1px solid #DCE6ED; padding: 7px 9px; text-align: left; }
-              th { background: #F4F7FA; color: #34415A; font-weight: 600; }
+              th, td { border: 1px solid #E5E7EB; padding: 7px 9px; text-align: left; }
+              th { background: #F8FAFC; color: #475569; font-weight: 600; }
               @media print { body { background: #fff; padding: 0; } .page { border: 0; padding: 0; max-width: none; } .print-btn { display: none; } }
             </style>
             """);
@@ -397,7 +397,7 @@ public static class DossierExport
         Xml("xl/workbook.xml", new XElement(n + "workbook", new XAttribute(XNamespace.Xmlns + "r", r), workbookSheets));
         Xml("xl/_rels/workbook.xml.rels", rels);
         Xml("[Content_Types].xml", types);
-        var styles = XElement.Parse("<styleSheet xmlns=\"" + n + "\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"dd/mm/yyyy\"/></numFmts><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><color rgb=\"FFFFFFFF\"/><name val=\"Calibri\"/></font></fonts><fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF0F665E\"/><bgColor indexed=\"64\"/></patternFill></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"4\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\"/></cellXfs></styleSheet>");
+        var styles = XElement.Parse("<styleSheet xmlns=\"" + n + "\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"dd/mm/yyyy\"/></numFmts><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><color rgb=\"FFFFFFFF\"/><name val=\"Calibri\"/></font></fonts><fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF2563EB\"/><bgColor indexed=\"64\"/></patternFill></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"4\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\"/></cellXfs></styleSheet>");
         Xml("xl/styles.xml", styles);
         zip.Dispose();
 

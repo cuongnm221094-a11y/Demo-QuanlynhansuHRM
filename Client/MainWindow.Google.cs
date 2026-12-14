@@ -65,22 +65,26 @@ public partial class MainWindow {
         else ShowLegacyLogin();
     }
     void ShowGoogleLogin(){
-        var outer=new Grid{Margin=new Thickness(40)};Content=outer;
-        var panel=new StackPanel{MaxWidth=590,VerticalAlignment=VerticalAlignment.Center};var card=Ui.Card(panel,new Thickness(36));card.MaxWidth=680;card.VerticalAlignment=VerticalAlignment.Center;outer.Children.Add(new ScrollViewer{Content=card,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        panel.Children.Add(BrandLine(preferences,38,19,Ui.Ink));
-        var title=Ui.Text("Đăng nhập trực tuyến",30,"#18243D",true);title.Margin=new Thickness(0,16,0,8);panel.Children.Add(title);
-        var lead=Ui.Text("Dữ liệu trên Google Sheets, tài liệu trên Google Drive. Không cần bật laptop làm máy chủ.",14,"#62718A");lead.Margin=new Thickness(0,0,0,24);panel.Children.Add(lead);
+        CreateAmisLoginShell(
+            "Đồng bộ trực tuyến\ntrên Google Workspace",
+            "Dữ liệu lưu an toàn trên Google Sheets & Google Drive của chính doanh nghiệp bạn — nhiều máy cùng nhập liệu, phân quyền theo Gmail.",
+            out var panel);
+        var title=Ui.Text("Đăng nhập trực tuyến",24,Ui.Ink,true);title.Margin=new Thickness(0,0,0,6);panel.Children.Add(title);
+        var lead=Ui.Text("Nhập đường dẫn Apps Script (/exec) và tệp JSON OAuth Desktop của công ty để kết nối.",12.5,Ui.Muted);lead.TextWrapping=TextWrapping.Wrap;lead.Margin=new Thickness(0,0,0,16);panel.Children.Add(lead);
         googleLoginFields=new StackPanel();panel.Children.Add(googleLoginFields);
-        googleLoginFields.Children.Add(Ui.Text("Địa chỉ kết nối Google của công ty",12,"#34415A",true));var address=new TextBox{Text=googleEndpoint,ToolTip="Địa chỉ Apps Script /exec từ bộ thiết lập"};googleLoginFields.Children.Add(address);
-        var configStatus=Ui.Text(googleClientId==""?"Chưa có cấu hình đăng nhập Google":"Đã có cấu hình đăng nhập Google",12,"#62718A");configStatus.Margin=new Thickness(0,8,0,8);googleLoginFields.Children.Add(configStatus);
-        googleLoginFields.Children.Add(Button("Nhập file cấu hình đăng nhập Google…",()=>{try{var picker=new OpenFileDialog{Filter="Cấu hình Google|*.json"};if(picker.ShowDialog()!=true)return;var data=JsonNode.Parse(File.ReadAllText(picker.FileName));var installed=data?["installed"]??throw new Exception("Chọn file cấu hình OAuth loại Desktop app trong hướng dẫn.");var id=installed["client_id"]?.ToString()??"";if(!id.EndsWith(".apps.googleusercontent.com"))throw new Exception("Cấu hình Google không hợp lệ.");googleClientId=id;googleClientSecret=installed["client_secret"]?.ToString()??"";configStatus.Text="Đã nhập cấu hình Google. Sẵn sàng kết nối.";}catch(Exception e){MessageBox.Show(e.Message,"Cấu hình Google");}}));
-        googleLoginFields.Children.Add(Button("Đăng nhập bằng Google",async()=>await Guard(async()=>{googleEndpoint=address.Text.Trim();await ConnectGoogle(true);}),true));
+        googleLoginFields.Children.Add(Ui.Text("Địa chỉ kết nối Google (/exec)",12,"#334155",true));var address=new TextBox{Text=googleEndpoint,ToolTip="Địa chỉ Apps Script /exec từ bộ thiết lập"};googleLoginFields.Children.Add(address);
+        var statusChip=Ui.DotBadge(googleClientId==""?"Chưa nhập tệp cấu hình OAuth":"Đã sẵn sàng cấu hình OAuth Google",googleClientId==""?"#B45309":"#047857",googleClientId==""?"#FFFBEB":"#ECFDF5");
+        statusChip.Margin=new Thickness(0,2,0,12);googleLoginFields.Children.Add(statusChip);
+        var configStatus=(TextBlock)((StackPanel)statusChip.Child).Children[1];
+        googleLoginFields.Children.Add(Button("Nhập file cấu hình đăng nhập Google…",()=>{try{var picker=new OpenFileDialog{Filter="Cấu hình Google|*.json"};if(picker.ShowDialog()!=true)return;var data=JsonNode.Parse(File.ReadAllText(picker.FileName));var installed=data?["installed"]??throw new Exception("Chọn file cấu hình OAuth loại Desktop app trong hướng dẫn.");var id=installed["client_id"]?.ToString()??"";if(!id.EndsWith(".apps.googleusercontent.com"))throw new Exception("Cấu hình Google không hợp lệ.");googleClientId=id;googleClientSecret=installed["client_secret"]?.ToString()??"";configStatus.Text="Đã nhập cấu hình Google. Sẵn sàng kết nối.";configStatus.Foreground=Ui.Brush("#047857");statusChip.Background=Ui.Brush("#ECFDF5");}catch(Exception e){MessageBox.Show(e.Message,"Cấu hình Google");}}));
+        var signInBtn=Button("Đăng nhập bằng Google",async()=>await Guard(async()=>{googleEndpoint=address.Text.Trim();await ConnectGoogle(true);}),true);
+        signInBtn.Margin=new Thickness(0,4,0,8);googleLoginFields.Children.Add(signInBtn);
         if(googleEndpoint.Length>0||googleClientId.Length>0||Directory.Exists(ConfigFolder)&&Directory.GetFiles(ConfigFolder,"google-*.session").Length>0){
             googleLoginFields.Children.Add(Button("Xóa cấu hình Google đã lưu",()=>ClearSavedGoogleConfiguration()));
         }
         panel.Children.Add(Button("Hướng dẫn thiết lập Google lần đầu",()=>{var file=Path.Combine(AppContext.BaseDirectory,"THIET-LAP-GOOGLE.html");if(File.Exists(file))System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file){UseShellExecute=true});else MessageBox.Show("Mở THIET-LAP-GOOGLE.html trong bộ phát hành. Quản trị viên tạo không gian Google một lần rồi gửi cùng địa chỉ kết nối cho các máy.");}));
         AddLoginActions(panel);
-        var note=Ui.Text("Chỉ tài khoản được quản trị viên cấp quyền mới đăng nhập được. Khi mất mạng, dữ liệu đang xem được giữ nguyên; việc lưu cần kết nối Google.",11,"#62718A");note.Margin=new Thickness(0,14,0,12);panel.Children.Add(note);
+        var note=Ui.Text("Chỉ tài khoản được quản trị viên cấp quyền mới đăng nhập được. Khi mất mạng, dữ liệu đang xem được giữ nguyên; việc lưu cần kết nối Google.",11,Ui.Muted);note.TextWrapping=TextWrapping.Wrap;note.Margin=new Thickness(0,10,0,8);panel.Children.Add(note);
         panel.Children.Add(Button("Mở kết nối máy chủ cũ (2.2)",async()=>await Guard(()=>SelectStorage(StorageMode.Legacy))));
     }
     void ClearSavedGoogleConfiguration(){

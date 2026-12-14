@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <AssemblyName>DemoQuanLyNhanSu</AssemblyName>
-    <Version>5.0.0</Version>
+    <Version>6.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Server/Server.csproj" />

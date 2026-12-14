@@ -11,9 +11,9 @@
 
 ---
 
-## Tính năng chính (Phiên bản 5.0.0 — Chuẩn AMIS HRM · EasyHRM · FastHRM 3.0)
+## Tính năng & Giao diện (Phiên bản 6.0.0 — Giao diện mới chuẩn MISA AMIS HRM)
 
-Toàn bộ các phân hệ vệ tinh đều bám trực tiếp vào **Hồ sơ nhân sự (`employees`)** làm nguồn sự thật duy nhất (*Single Source of Truth*), đồng bộ 1-1 giữa chế độ **Ngoại tuyến (SQLite)** và **Trực tuyến (Google Sheets & Drive)**:
+Toàn bộ giao diện WPF được xây dựng lại theo phong cách **MISA AMIS HRM** (tông trắng sáng + xanh dương AMIS `#2563EB`, thanh điều hướng trên cùng theo phân hệ, menu trái nền trắng có biểu tượng màu theo phân hệ, 4 thẻ KPI nổi & biểu đồ đa màu, chuông thông báo, ngăn xem nhanh có thanh hoàn thiện hồ sơ và đồng bộ toàn bộ cửa sổ nghiệp vụ + biểu mẫu in), bám trực tiếp vào **Hồ sơ nhân sự (`employees`)** làm nguồn sự thật duy nhất (*Single Source of Truth*), đồng bộ 1-1 giữa chế độ **Ngoại tuyến (SQLite)** và **Trực tuyến (Google Sheets & Drive)**:
 
 - **Tổng quan điều hành & Cảnh báo thông minh (chuẩn AMIS HRM / FastHRM)**:
   - **KPI biến động, Hoàn thiện hồ sơ & Tổng chi phí nhân sự DN**: Hiển thị trực quan nhân sự *Đang làm*, *Thử việc*, *Tạm nghỉ*, *Tuyển mới / Nghỉ việc trong tháng & tỷ lệ biến động (%)*, *Độ hoàn thiện hồ sơ trung bình (%)*, *Quỹ lương hiện hành*, *Tổng chi phí nhân sự doanh nghiệp (gồm 21.5% BHXH DN)*, *Ứng viên*, *Tài sản đang giao*, *Nghỉ phép / Tăng ca (OT) / Tạm ứng chờ duyệt* (tự động ẩn toàn bộ dữ liệu nhạy cảm với vai trò `viewer`).
@@ -58,7 +58,7 @@ Toàn bộ các phân hệ vệ tinh đều bám trực tiếp vào **Hồ sơ n
 ### Cách A: Tải bản dựng sẵn (khuyên dùng — không cần cài công cụ lập trình)
 
 1. Mở tab **Actions** trên kho GitHub này → chọn **Build Windows EXE** → bấm **Run workflow** (hoặc tải tệp `.zip` đính kèm trong mục **Releases** nếu chủ kho đã phát hành).
-2. Khi lượt chạy hoàn tất, tải tệp **`Demo-QuanLyNhanSu-5.0.0-win-x64.zip`** trong mục **Artifacts**.
+2. Khi lượt chạy hoàn tất, tải tệp **`Demo-QuanLyNhanSu-6.0.0-win-x64.zip`** trong mục **Artifacts**.
 3. Giải nén toàn bộ tệp `.zip` ra một thư mục trên máy Windows.
 4. Mở **`DemoQuanLyNhanSu.exe`** để chạy ngay, hoặc nhấp đúp **`Cai-Dat.cmd`** để cài vào máy và tự tạo lối tắt **Demo Quản lý nhân sự** trên Desktop & Start Menu.
 
@@ -71,8 +71,8 @@ Toàn bộ các phân hệ vệ tinh đều bám trực tiếp vào **Hồ sơ n
    ```
 3. Nhấp đúp **`Build-EXE.cmd`** (hoặc chạy `./Build-Windows.ps1` trong PowerShell). Lần đầu cần có Internet để tải thư viện NuGet.
 4. Kết quả nằm trong thư mục `dist`:
-   - Thư mục `dist/Demo-QuanLyNhanSu-5.0.0-win-x64/` chứa `DemoQuanLyNhanSu.exe` và các tệp hỗ trợ.
-   - Tệp `dist/Demo-QuanLyNhanSu-5.0.0-win-x64.zip` dùng để chia sẻ cho máy khác (máy nhận không cần cài .NET).
+   - Thư mục `dist/Demo-QuanLyNhanSu-6.0.0-win-x64/` chứa `DemoQuanLyNhanSu.exe` và các tệp hỗ trợ.
+   - Tệp `dist/Demo-QuanLyNhanSu-6.0.0-win-x64.zip` dùng để chia sẻ cho máy khác (máy nhận không cần cài .NET).
 
 ---
 

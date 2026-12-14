@@ -44,18 +44,24 @@ internal sealed class EmployeeImportWindow : Window {
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Closing+=(_,e)=>{if(busy)e.Cancel=true;};
 
-        var root=new DockPanel{Margin=new Thickness(21)};Content=root;
-        var head=new StackPanel{Margin=new Thickness(0,0,0,13)};DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
-        head.Children.Add(Ui.Text("Nhập hồ sơ nhân sự từ Excel",24,Ui.Ink,true));
-        var intro=Ui.Text("Nhập các dòng hợp lệ và xuất riêng hồ sơ cần sửa. Mã nhân viên và họ tên là hai trường bắt buộc.",13,Ui.Muted);
-        intro.TextWrapping=TextWrapping.Wrap;intro.Margin=new Thickness(0,5,0,13);head.Children.Add(intro);
+        var shell=new DockPanel{Background=Ui.Brush(Ui.Canvas)};Content=shell;
+        var topBanner=new Border{Background=Brushes.White,BorderBrush=Ui.Brush(Ui.Line),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(22,14,22,12),Effect=Ui.SoftShadow(10,1,0.04)};
+        DockPanel.SetDock(topBanner,Dock.Top);shell.Children.Add(topBanner);
+        var head=new StackPanel();topBanner.Child=head;
+        var titleDock=new DockPanel{Margin=new Thickness(0,0,0,10)};head.Children.Add(titleDock);
+        var modIcon=Ui.IconBadge("\uE896","#059669","#ECFDF5",40,18,11);modIcon.Margin=new Thickness(0,0,12,0);DockPanel.SetDock(modIcon,Dock.Left);titleDock.Children.Add(modIcon);
+        var titleStack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};titleDock.Children.Add(titleStack);
+        titleStack.Children.Add(Ui.Text("AMIS NHÂN SỰ  /  NHẬP KHẨU DỮ LIỆU EXCEL",10,"#059669",true));
+        titleStack.Children.Add(Ui.Text("Nhập hồ sơ nhân sự từ Excel",20,Ui.Ink,true));
+        titleStack.Children.Add(Ui.Text("Nhập các dòng hợp lệ và xuất riêng hồ sơ cần sửa. Mã nhân viên và họ tên là hai trường bắt buộc.",11.5,Ui.Muted));
         var options=new WrapPanel();head.Children.Add(options);
         pick=new Button{Content="Chọn file Excel…"};pick.Click+=async(_,_)=>await ChooseFile();options.Children.Add(pick);
         var download=new Button{Content="Tải mẫu Excel"};download.Click+=(_,_)=>DownloadTemplate();options.Children.Add(download);
         calculate.Content=$"Điền ngày hết thử việc nếu trống (+{probationDays} ngày)";
         calculate.Checked+=async(_,_)=>await ReloadFile();calculate.Unchecked+=async(_,_)=>await ReloadFile();options.Children.Add(calculate);
-        source.Margin=new Thickness(0,3,0,0);source.TextWrapping=TextWrapping.Wrap;head.Children.Add(source);
+        source.Margin=new Thickness(0,4,0,0);source.TextWrapping=TextWrapping.Wrap;head.Children.Add(source);
 
+        var root=new DockPanel{Margin=new Thickness(20,14,20,16)};shell.Children.Add(root);
         var footer=new StackPanel{Margin=new Thickness(0,12,0,0)};DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         feedback.TextWrapping=TextWrapping.Wrap;feedback.Margin=new Thickness(0,0,0,8);footer.Children.Add(feedback);
         var commands=new DockPanel{LastChildFill=false};footer.Children.Add(commands);

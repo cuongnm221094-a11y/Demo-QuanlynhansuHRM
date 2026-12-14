@@ -51,7 +51,7 @@ public partial class MainWindow {
     void ApplyBranding(){
         Title=preferences.AppName+" "+typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
         Icon=ClientPreferences.LogoImage(preferences.Logo);
-        shellBrand.Child=BrandLine(preferences,35,16,Ui.RailText);
+        shellBrand.Child=BrandLine(preferences,28,14,Ui.Ink);
     }
 
     static DockPanel BrandLine(ClientPreferences value,double logoSize,double fontSize,string color){
@@ -59,12 +59,12 @@ public partial class MainWindow {
         var image=ClientPreferences.LogoImage(value.Logo);
         var mark=new Border{
             Width=logoSize,Height=logoSize,CornerRadius=new CornerRadius(8),Margin=new Thickness(0,0,9,0),
-            Background=image==null?Ui.Brush(Ui.Accent):Ui.Brush("#FFFFFF"),
+            Background=image==null?(Brush)Ui.Gradient("#2563EB","#0EA5E9",135):Ui.Brush("#FFFFFF"),
             Padding=image==null?new Thickness(0):new Thickness(3)
         };
         if(image!=null)mark.Child=new Image{Source=image,Stretch=Stretch.Uniform};
         else{
-            var initial=Ui.Text(System.Globalization.StringInfo.GetNextTextElement(value.AppName),logoSize*.57,"#FFFFFF",true);
+            var initial=Ui.Text(System.Globalization.StringInfo.GetNextTextElement(value.AppName),logoSize*.52,"#FFFFFF",true);
             initial.HorizontalAlignment=HorizontalAlignment.Center;
             mark.Child=initial;
         }
@@ -97,26 +97,26 @@ public partial class MainWindow {
         };
         var body=new StackPanel{Margin=new Thickness(22)};
         dialog.Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        body.Children.Add(Ui.Text("Cài đặt",25,Ui.Ink,true));
-        var intro=Ui.Text("Tên, logo và chế độ sử dụng được lưu cho tài khoản Windows này.",12,Ui.Muted);
-        intro.TextWrapping=TextWrapping.Wrap;intro.Margin=new Thickness(0,5,0,14);body.Children.Add(intro);
+        body.Children.Add(Ui.Text("Cài đặt hệ thống",22,Ui.Ink,true));
+        var intro=Ui.Text("Tên hiển thị, logo công ty và chế độ lưu trữ được lưu riêng cho tài khoản Windows này.",12,Ui.Muted);
+        intro.TextWrapping=TextWrapping.Wrap;intro.Margin=new Thickness(0,4,0,14);body.Children.Add(intro);
 
         var appearance=new StackPanel();
-        body.Children.Add(Ui.Card(appearance,new Thickness(14)));
-        appearance.Children.Add(Ui.Text("Tên và logo",14,Ui.Ink,true));
+        body.Children.Add(Ui.Card(appearance,new Thickness(16)));
+        appearance.Children.Add(Ui.Text("Thương hiệu & Logo",14,Ui.Ink,true));
         var name=new TextBox{Text=preferences.AppName,MaxLength=48,ToolTip="Tên hiển thị của phần mềm"};
         System.Windows.Automation.AutomationProperties.SetName(name,"Tên phần mềm");
         appearance.Children.Add(name);
-        var preview=new Border{Background=Ui.Brush("#F1F6F5"),CornerRadius=new CornerRadius(8),Padding=new Thickness(10)};
+        var preview=new Border{Background=Ui.Brush("#EBF3FF"),BorderBrush=Ui.Brush("#BFDBFE"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(12,10,12,10)};
         appearance.Children.Add(preview);
         var logo=preferences.Logo;
         string EditedName()=>name.Text.Trim() is {Length:>0} typed?typed:ClientPreferences.DefaultName;
         void PreviewBrand()=>preview.Child=BrandLine(new(EditedName(),logo),34,15,Ui.Ink);
         name.TextChanged+=(_,_)=>PreviewBrand();
         PreviewBrand();
-        var logoActions=new WrapPanel{Margin=new Thickness(0,9,0,-6)};
+        var logoActions=new WrapPanel{Margin=new Thickness(0,10,0,-4)};
         appearance.Children.Add(logoActions);
-        var error=Ui.Text("",12,"#A23434");
+        var error=Ui.Text("",12,"#DC2626");
         error.TextWrapping=TextWrapping.Wrap;
         logoActions.Children.Add(Button("Chọn logo…",()=>{
             var picker=new OpenFileDialog{Filter="Ảnh logo (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",CheckFileExists=true};

@@ -1,9 +1,11 @@
+using System.Globalization;
 using System.Net.Http;
 using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using Microsoft.Win32;
 
 namespace BaoLai.Client;
@@ -26,19 +28,86 @@ public partial class MainWindow
 
     static int SafeInt(JsonNode? node) => int.TryParse(node?.ToString(), out var value) ? value : 0;
 
+    static string FormatCompactMoney(string raw)
+    {
+        if (!decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) || v <= 0m) return "0 đ";
+        if (v >= 1_000_000_000m) return (v / 1_000_000_000m).ToString("0.##", CultureInfo.GetCultureInfo("vi-VN")) + " tỷ";
+        if (v >= 1_000_000m) return (v / 1_000_000m).ToString("0.#", CultureInfo.GetCultureInfo("vi-VN")) + " tr";
+        return v.ToString("#,0", CultureInfo.GetCultureInfo("vi-VN")) + " đ";
+    }
+
     void RenderDashboard(JsonObject dashboard)
     {
         latestDashboard = dashboard;
-        summary.Text = "Mở một nhắc việc để tới đúng hồ sơ hoặc nghiệp vụ. Bấm Báo cáo & Thống kê để xem biểu đồ biến động nhân sự.";
+        summary.Text = "Bảng điều hành nhân sự trực quan · Nhấp vào thẻ KPI hoặc nhắc việc để xử lý ngay.";
         cards.Visibility = Visibility.Visible;
-        AddMetric("Hồ sơ nhân sự", employees.Count, "Xem danh sách nhân viên", "\uE716", Ui.Accent, Ui.Mint, () => GoToFilteredPage("employees"));
-        AddMetric("Hợp đồng sắp hết hạn", rows.Count(row => row["category"]?.ToString() == "Sắp hết hạn"), "Xem hợp đồng cần theo dõi", "\uE787", "#80501B", "#FFF2DC", () => GoToFilteredPage("contracts", "Sắp hết hạn"));
+
+        // Update top-bar notification bell badge
+        alertBadge.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        alertBadgeText.Text = rows.Count > 99 ? "99+" : rows.Count.ToString(CultureInfo.InvariantCulture);
+
+        var activeCount = SafeInt(dashboard["active"]);
+        var probationCount = SafeInt(dashboard["probation"]);
+        var expiringContracts = rows.Count(row => row["category"]?.ToString() == "Sắp hết hạn");
+        var pendingApprovals = rows.Count(row => row["category"]?.ToString() == "Đề xuất chờ duyệt");
+        var pendingLeaves = role != "viewer" ? SafeInt(dashboard["pendingLeaveCount"]) : 0;
+        var pendingOt = role != "viewer" ? SafeInt(dashboard["pendingOvertimeCount"]) : 0;
+        var pendingAdv = role != "viewer" ? SafeInt(dashboard["pendingAdvanceCount"]) : 0;
+        var totalPending = pendingApprovals + pendingLeaves + pendingOt + pendingAdv;
+
+        AddMetric(
+            "Tổng nhân sự",
+            employees.Count,
+            $"Đang làm {activeCount:N0} · Thử việc {probationCount:N0}",
+            "\uE716", "#2563EB", "#EBF3FF",
+            () => GoToFilteredPage("employees"));
+
+        AddMetric(
+            "Hợp đồng sắp hết hạn",
+            expiringContracts,
+            expiringContracts > 0 ? "Cần theo dõi & gia hạn →" : "Đều đang trong hạn",
+            "\uE8A5", "#D97706", "#FFFBEB",
+            () => GoToFilteredPage("contracts", "Sắp hết hạn"));
+
         if (role != "viewer")
-            AddMetric("Đề xuất chờ duyệt", rows.Count(row => row["category"]?.ToString() == "Đề xuất chờ duyệt"), "Lọc hàng đợi công việc", "\uE9D5", Ui.Accent, Ui.Mint, () => GoToFilteredPage("dashboard", "Đề xuất chờ duyệt"));
+        {
+            AddMetric(
+                "Chờ phê duyệt",
+                totalPending,
+                $"Đề xuất {pendingApprovals} · Đơn từ {pendingLeaves + pendingOt + pendingAdv}",
+                "\uE73E", "#7C3AED", "#F5F3FF",
+                () => pendingApprovals > 0 ? GoToFilteredPage("dashboard", "Đề xuất chờ duyệt") : Load("approvals"));
+
+            var payrollRaw = dashboard["totalPayroll"]?.ToString() ?? "0";
+            var avgComp = SafeInt(dashboard["averageProfileCompleteness"]);
+            AddMetric(
+                "Quỹ lương hiện hành",
+                avgComp,
+                avgComp > 0 ? $"Hoàn thiện HS TB: {avgComp}%" : "Mở Bảng lương & Thuế →",
+                "\uE8EF", "#059669", "#ECFDF5",
+                () => Load("payroll"),
+                displayText: FormatCompactMoney(payrollRaw));
+        }
         else
-            AddMetric("Đang thử việc", SafeInt(dashboard["probation"]), "Xem hồ sơ thử việc", "\uE7C1", Ui.Accent, Ui.Mint, () => GoToFilteredPage("employees", "Thử việc"));
+        {
+            AddMetric(
+                "Đang thử việc",
+                probationCount,
+                "Xem danh sách thử việc →",
+                "\uE7C1", "#7C3AED", "#F5F3FF",
+                () => GoToFilteredPage("employees", "Thử việc"));
+
+            var deptCount = (dashboard["departments"] as JsonArray)?.Count ?? 0;
+            AddMetric(
+                "Phòng ban",
+                deptCount,
+                "Mở sơ đồ tổ chức →",
+                "\uE902", "#059669", "#ECFDF5",
+                () => Load("organization"));
+        }
 
         BuildAnalytics(dashboard);
+        UpdateAnalyticsVisibility();
         var categories = rows.Select(row => row["category"]!.ToString());
         if (role != "viewer") categories = categories.Append("Đề xuất chờ duyệt");
         departmentFilter.ItemsSource = new[] { "Tất cả phòng ban" }
@@ -47,7 +116,7 @@ public partial class MainWindow
         search.Text = "";
         filter.ItemsSource = new[] { "Tất cả" }.Concat(categories.Distinct());
         filter.SelectedIndex = 0;
-        message.Text = "Chọn Mở để xem đúng nhắc việc, hợp đồng hoặc đề xuất.";
+        message.Text = "Chọn nút Mở hoặc nhấn Enter để đi tới đúng hồ sơ, hợp đồng hoặc đề xuất.";
     }
 
     void BuildAnalytics(JsonObject dashboard)
@@ -55,7 +124,6 @@ public partial class MainWindow
         var host = new StackPanel();
         analytics.Child = host;
 
-        // AMIS / FastHRM style monthly headcount movement, completeness & payroll cost summary bar
         var activeCount = SafeInt(dashboard["active"]);
         var probationCount = SafeInt(dashboard["probation"]);
         var onLeaveCount = SafeInt(dashboard["onLeave"]);
@@ -71,96 +139,145 @@ public partial class MainWindow
         var pendingOt = role != "viewer" ? SafeInt(dashboard["pendingOvertimeCount"]) : 0;
         var pendingAdvances = role != "viewer" ? SafeInt(dashboard["pendingAdvanceCount"]) : 0;
 
+        // Clean MISA AMIS quick metrics pill strip
         var strip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-        void Pill(string label, string value, string ink = Ui.Ink, string bg = "#FFFFFF")
+        void Pill(string label, string value, string dotColor, string ink = Ui.Ink)
         {
-            var box = new StackPanel { Orientation = Orientation.Horizontal };
+            var box = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            box.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = Ui.Brush(dotColor), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
             box.Children.Add(Ui.Text(label + ": ", 11, Ui.Muted));
-            box.Children.Add(Ui.Text(value, 11, ink, true));
+            box.Children.Add(Ui.Text(value, 11.5, ink, true));
             strip.Children.Add(new Border
             {
-                Background = Ui.Brush(bg),
-                BorderBrush = Ui.Brush(Ui.Line),
+                Background = Brushes.White,
+                BorderBrush = Ui.Brush("#E6EAF2"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(10, 5, 10, 5),
-                Margin = new Thickness(0, 0, 8, 6),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(10, 4.5, 11, 4.5),
+                Margin = new Thickness(0, 0, 7, 6),
                 Child = box
             });
         }
-        Pill("Đang làm", activeCount.ToString("N0"), Ui.Accent, Ui.Mint);
-        Pill("Thử việc", probationCount.ToString("N0"), "#80501B", "#FFF2DC");
-        if (onLeaveCount > 0) Pill("Tạm nghỉ", onLeaveCount.ToString("N0"), "#506574");
-        Pill("Mới tháng này", "+" + newHires.ToString("N0"), "#087A5A", "#E9F8F1");
-        Pill("Nghỉ tháng này", "-" + leftThisMonth.ToString("N0") + $" ({turnover}%)", leftThisMonth > 0 ? "#A23434" : "#506574", leftThisMonth > 0 ? "#FFF0F0" : "#FFFFFF");
-        if (avgCompleteness > 0) Pill("Hoàn thiện HS TB", avgCompleteness + "%", avgCompleteness >= 80 ? "#087A5A" : "#80501B", avgCompleteness >= 80 ? "#E9F8F1" : "#FFF2DC");
-        if (payrollRaw.Length > 0 && decimal.TryParse(payrollRaw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var payrollVal) && payrollVal > 0)
-            Pill("Quỹ lương hiện hành", Ui.FormatValue("currentSalary", payrollRaw) + " đ", Ui.Accent, Ui.Mint);
-        if (employerCostRaw.Length > 0 && decimal.TryParse(employerCostRaw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var empCostVal) && empCostVal > 0)
-            Pill("Tổng CP NS DN", Ui.FormatValue("employerTotalCost", employerCostRaw) + " đ", "#2D539E", "#EEF3FF");
-        if (activeCandidates > 0) Pill("Ứng viên", activeCandidates.ToString("N0"), "#2D539E", "#EEF3FF");
-        if (unreturnedAssets > 0) Pill("Tài sản đang giao", unreturnedAssets.ToString("N0"), "#506574");
-        if (pendingLeaves > 0) Pill("Nghỉ phép chờ duyệt", pendingLeaves.ToString("N0"), "#80501B", "#FFF2DC");
-        if (pendingOt > 0) Pill("OT chờ duyệt", pendingOt.ToString("N0"), "#80501B", "#FFF2DC");
-        if (pendingAdvances > 0) Pill("Tạm ứng chờ duyệt", pendingAdvances.ToString("N0"), "#80501B", "#FFF2DC");
+        Pill("Đang làm", activeCount.ToString("N0"), "#2563EB", "#1D4ED8");
+        Pill("Thử việc", probationCount.ToString("N0"), "#F59E0B", "#B45309");
+        if (onLeaveCount > 0) Pill("Tạm nghỉ", onLeaveCount.ToString("N0"), "#64748B");
+        Pill("Tuyển mới tháng", "+" + newHires.ToString("N0"), "#10B981", "#047857");
+        Pill("Nghỉ việc tháng", "-" + leftThisMonth.ToString("N0") + $" ({turnover}%)", leftThisMonth > 0 ? "#EF4444" : "#94A3B8", leftThisMonth > 0 ? "#DC2626" : Ui.Muted);
+        if (avgCompleteness > 0) Pill("Hoàn thiện HS TB", avgCompleteness + "%", avgCompleteness >= 80 ? "#10B981" : "#F59E0B");
+        if (payrollRaw.Length > 0 && decimal.TryParse(payrollRaw, NumberStyles.Number, CultureInfo.InvariantCulture, out var payrollVal) && payrollVal > 0)
+            Pill("Quỹ lương", Ui.FormatValue("currentSalary", payrollRaw) + " đ", "#2563EB", "#1D4ED8");
+        if (employerCostRaw.Length > 0 && decimal.TryParse(employerCostRaw, NumberStyles.Number, CultureInfo.InvariantCulture, out var empCostVal) && empCostVal > 0)
+            Pill("Tổng CP NS DN", Ui.FormatValue("employerTotalCost", employerCostRaw) + " đ", "#4F46E5", "#4338CA");
+        if (activeCandidates > 0) Pill("Ứng viên", activeCandidates.ToString("N0"), "#7C3AED", "#6D28D9");
+        if (unreturnedAssets > 0) Pill("Tài sản đang giao", unreturnedAssets.ToString("N0"), "#0F766E");
+        if (pendingLeaves > 0) Pill("Phép chờ duyệt", pendingLeaves.ToString("N0"), "#F59E0B", "#B45309");
+        if (pendingOt > 0) Pill("OT chờ duyệt", pendingOt.ToString("N0"), "#0284C7", "#0369A1");
+        if (pendingAdvances > 0) Pill("Tạm ứng chờ duyệt", pendingAdvances.ToString("N0"), "#EA580C", "#C2410C");
         host.Children.Add(strip);
 
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
         host.Children.Add(grid);
 
-        void RenderBars(StackPanel panel, List<(string Name, int Count)> items, int total)
+        void RenderColorfulBars(StackPanel panel, List<(string Name, int Count)> items, int total)
         {
-            foreach (var (name, count) in items)
+            for (var i = 0; i < items.Count; i++)
             {
-                var line = new Grid { Margin = new Thickness(0, 8, 0, 0) };
-                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(122) });
+                var (name, count) = items[i];
+                var barColor = Ui.ChartPalette[i % Ui.ChartPalette.Length];
+                var pct = total > 0 ? (int)Math.Round(count * 100.0 / total) : 0;
+
+                var line = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
                 line.ColumnDefinitions.Add(new ColumnDefinition());
-                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54) });
                 panel.Children.Add(line);
 
-                var label = Ui.Text(name, 11, "#4F5F79");
+                var label = Ui.Text(name, 11.5, "#334155");
                 label.TextTrimming = TextTrimming.CharacterEllipsis;
                 label.ToolTip = name;
                 line.Children.Add(label);
 
-                var track = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+                var track = new Grid { Height = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
                 Grid.SetColumn(track, 1);
                 line.Children.Add(track);
                 track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1, count), GridUnitType.Star) });
                 track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0, total - count), GridUnitType.Star) });
-                var bg = new Border { Background = Ui.Brush(Ui.Mint), CornerRadius = new CornerRadius(3) };
+                var bg = new Border { Background = Ui.Brush("#EEF2F7"), CornerRadius = new CornerRadius(4) };
                 Grid.SetColumnSpan(bg, 2);
                 track.Children.Add(bg);
-                if (count > 0) track.Children.Add(new Border { Background = Ui.Brush(Ui.Accent), CornerRadius = new CornerRadius(3) });
+                if (count > 0) track.Children.Add(new Border { Background = Ui.Brush(barColor), CornerRadius = new CornerRadius(4) });
 
-                var number = Ui.Text(count.ToString("N0"), 11, "#34415A", true);
+                var number = Ui.Text($"{count} ({pct}%)", 11, "#334155", true);
                 number.HorizontalAlignment = HorizontalAlignment.Right;
                 Grid.SetColumn(number, 2);
                 line.Children.Add(number);
             }
         }
 
+        void RenderSegmentedStructure(StackPanel panel, List<(string Name, int Count)> items, int total)
+        {
+            // Stacked segmented horizontal proportion bar
+            var stacked = new Grid { Height = 10, Margin = new Thickness(0, 10, 0, 8) };
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (items[i].Count <= 0) continue;
+                stacked.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(items[i].Count, GridUnitType.Star) });
+                var seg = new Border
+                {
+                    Background = Ui.Brush(Ui.ChartPalette[i % Ui.ChartPalette.Length]),
+                    CornerRadius = new CornerRadius(3),
+                    Margin = new Thickness(i == 0 ? 0 : 2, 0, 0, 0),
+                    ToolTip = $"{items[i].Name}: {items[i].Count} nhân sự"
+                };
+                Grid.SetColumn(seg, stacked.ColumnDefinitions.Count - 1);
+                stacked.Children.Add(seg);
+            }
+            panel.Children.Add(stacked);
+
+            for (var i = 0; i < items.Count; i++)
+            {
+                var (name, count) = items[i];
+                var pct = total > 0 ? (int)Math.Round(count * 100.0 / total) : 0;
+                var row = new DockPanel { Margin = new Thickness(0, 5, 0, 0) };
+                var dot = new Ellipse { Width = 8, Height = 8, Fill = Ui.Brush(Ui.ChartPalette[i % Ui.ChartPalette.Length]), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(dot, Dock.Left);
+                row.Children.Add(dot);
+                var val = Ui.Text($"{count:N0} ({pct}%)", 11.5, Ui.Ink, true);
+                DockPanel.SetDock(val, Dock.Right);
+                row.Children.Add(val);
+                var lbl = Ui.Text(name, 11.5, "#475569");
+                lbl.TextTrimming = TextTrimming.CharacterEllipsis;
+                row.Children.Add(lbl);
+                panel.Children.Add(row);
+            }
+        }
+
         // Column 1: Department distribution
         var departments = new StackPanel();
         var departmentCard = Ui.Card(departments, new Thickness(16, 13, 16, 13));
-        departmentCard.Margin = new Thickness(0, 0, 12, 0);
+        departmentCard.Margin = new Thickness(0, 0, 10, 0);
         grid.Children.Add(departmentCard);
-        departments.Children.Add(Ui.Text("Phân bổ phòng ban", 14, Ui.Ink, true));
+        var deptHead = new DockPanel();
+        departments.Children.Add(deptHead);
+        var deptCountBadge = Ui.Badge($"{employees.Count:N0} NS", "#2563EB", "#EBF3FF");
+        DockPanel.SetDock(deptCountBadge, Dock.Right);
+        deptHead.Children.Add(deptCountBadge);
+        deptHead.Children.Add(Ui.Text("Phân bổ theo phòng ban", 13.5, Ui.Ink, true));
 
         var deptList = (dashboard["departments"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
         var deptTotal = deptList.Sum(x => SafeInt(x["count"]));
         var topDepts = deptList.Take(4).Select(x => (name: x["name"]?.ToString() ?? "", count: SafeInt(x["count"]))).ToList();
         if (deptList.Count > 4) topDepts.Add(("Phòng ban khác", deptList.Skip(4).Sum(x => SafeInt(x["count"]))));
-        if (topDepts.Count > 0) RenderBars(departments, topDepts, Math.Max(1, deptTotal));
-        else departments.Children.Add(new TextBlock { Text = "Thêm hồ sơ để xem phân bổ nhân sự.", FontSize = 12, Foreground = Ui.Brush("#62718A"), Margin = new Thickness(0, 18, 0, 6) });
+        if (topDepts.Count > 0) RenderColorfulBars(departments, topDepts, Math.Max(1, deptTotal));
+        else departments.Children.Add(new TextBlock { Text = "Thêm hồ sơ nhân sự để xem biểu đồ phân bổ.", FontSize = 12, Foreground = Ui.Brush(Ui.Muted), Margin = new Thickness(0, 16, 0, 6) });
 
-        // Column 2: AMIS-style Seniority (Tenure) & Contract structure
+        // Column 2: Seniority / Contract Segmented Structure
         var structure = new StackPanel();
         var structureCard = Ui.Card(structure, new Thickness(16, 13, 16, 13));
-        structureCard.Margin = new Thickness(0, 0, 12, 0);
+        structureCard.Margin = new Thickness(0, 0, 10, 0);
         Grid.SetColumn(structureCard, 1);
         grid.Children.Add(structureCard);
 
@@ -169,19 +286,19 @@ public partial class MainWindow
         var tenureTotal = tenureList.Sum(x => x.count);
         if (tenureTotal > 0)
         {
-            structure.Children.Add(Ui.Text("Cơ cấu thâm niên", 14, Ui.Ink, true));
-            RenderBars(structure, tenureList, tenureTotal);
+            structure.Children.Add(Ui.Text("Cơ cấu thâm niên", 13.5, Ui.Ink, true));
+            RenderSegmentedStructure(structure, tenureList, tenureTotal);
         }
         else
         {
             var contracts = (dashboard["contractTypes"] as JsonArray)?.OfType<JsonObject>()
                 .Select(x => (name: x["name"]?.ToString() ?? "", count: SafeInt(x["count"]))).Take(4).ToList() ?? [];
-            structure.Children.Add(Ui.Text("Cơ cấu hợp đồng", 14, Ui.Ink, true));
-            if (contracts.Count > 0) RenderBars(structure, contracts, Math.Max(1, contracts.Sum(x => x.count)));
-            else structure.Children.Add(new TextBlock { Text = "Khai báo ngày vào làm để xem cơ cấu thâm niên.", FontSize = 12, Foreground = Ui.Brush("#62718A"), Margin = new Thickness(0, 18, 0, 6), TextWrapping = TextWrapping.Wrap });
+            structure.Children.Add(Ui.Text("Cơ cấu hợp đồng", 13.5, Ui.Ink, true));
+            if (contracts.Count > 0) RenderSegmentedStructure(structure, contracts, Math.Max(1, contracts.Sum(x => x.count)));
+            else structure.Children.Add(new TextBlock { Text = "Khai báo ngày vào làm để xem cơ cấu thâm niên.", FontSize = 12, Foreground = Ui.Brush(Ui.Muted), Margin = new Thickness(0, 16, 0, 6), TextWrapping = TextWrapping.Wrap });
         }
 
-        // Column 3: Priority focus + Birthdays this month
+        // Column 3: Birthdays this month (with colorful avatars) OR Priority focus
         var rightCol = new StackPanel();
         var rightCard = Ui.Card(rightCol, new Thickness(16, 13, 16, 13));
         Grid.SetColumn(rightCard, 2);
@@ -190,21 +307,26 @@ public partial class MainWindow
         var birthdays = (dashboard["birthdays"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
         if (birthdays.Count > 0)
         {
-            var bdayHead = new DockPanel();
+            var bdayHead = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             rightCol.Children.Add(bdayHead);
-            var bdayBadge = Ui.Badge(birthdays.Count.ToString(), Ui.Accent, Ui.Mint);
+            var bdayBadge = Ui.Badge($"{birthdays.Count} nhân sự", "#EC4899", "#FDF2F8");
             DockPanel.SetDock(bdayBadge, Dock.Right);
             bdayHead.Children.Add(bdayBadge);
-            bdayHead.Children.Add(Ui.Text("Sinh nhật tháng này", 14, Ui.Ink, true));
+            bdayHead.Children.Add(Ui.Text("Sinh nhật tháng này", 13.5, Ui.Ink, true));
 
             foreach (var person in birthdays.Take(4))
             {
                 var empId = person["employeeId"]?.ToString() ?? "";
+                var personName = person["name"]?.ToString() ?? "";
                 var row = new DockPanel();
-                var dayBadge = Ui.Text(Ui.FormatValue("birthDate", person["birthDate"]?.ToString() ?? ""), 11, Ui.Accent, true);
+                var av = Ui.Avatar(personName, 24);
+                av.Margin = new Thickness(0, 0, 8, 0);
+                DockPanel.SetDock(av, Dock.Left);
+                row.Children.Add(av);
+                var dayBadge = Ui.Badge(Ui.FormatValue("birthDate", person["birthDate"]?.ToString() ?? ""), "#2563EB", "#EBF3FF");
                 DockPanel.SetDock(dayBadge, Dock.Right);
                 row.Children.Add(dayBadge);
-                var nameText = Ui.Text(person["name"]?.ToString() ?? "", 11, "#4F5F79");
+                var nameText = Ui.Text(personName, 11.5, Ui.Ink, true);
                 nameText.TextTrimming = TextTrimming.CharacterEllipsis;
                 row.Children.Add(nameText);
 
@@ -212,16 +334,16 @@ public partial class MainWindow
                 button.Content = row;
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 button.Margin = new Thickness(0, 5, 0, 0);
-                button.Padding = new Thickness(9, 2, 9, 2);
-                button.MinHeight = 25;
-                button.Background = Ui.Brush("#FAFBFE");
+                button.Padding = new Thickness(7, 3, 7, 3);
+                button.MinHeight = 30;
+                button.Background = Ui.Brush("#F8FAFC");
                 button.BorderThickness = new Thickness(0);
                 rightCol.Children.Add(button);
             }
         }
         else
         {
-            rightCol.Children.Add(Ui.Text("Ưu tiên theo dõi", 14, Ui.Ink, true));
+            rightCol.Children.Add(Ui.Text("Ưu tiên theo dõi", 13.5, Ui.Ink, true));
             var groups = rows.GroupBy(x => x["category"]!.ToString()).OrderByDescending(g => g.Count()).Take(3).ToArray();
             foreach (var group in groups)
             {
@@ -231,7 +353,7 @@ public partial class MainWindow
                 var count = Ui.Badge(group.Count().ToString(), colors.ink, colors.fill);
                 DockPanel.SetDock(count, Dock.Right);
                 row.Children.Add(count);
-                row.Children.Add(Ui.Text(key, 11, "#4F5F79"));
+                row.Children.Add(Ui.Text(key, 11.5, "#334155"));
 
                 var button = Button("", () =>
                 {
@@ -241,18 +363,21 @@ public partial class MainWindow
                 });
                 button.Content = row;
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                button.Margin = new Thickness(0, 5, 0, 0);
-                button.Padding = new Thickness(9, 2, 9, 2);
-                button.MinHeight = 25;
-                button.Background = Ui.Brush("#FAFBFE");
+                button.Margin = new Thickness(0, 6, 0, 0);
+                button.Padding = new Thickness(9, 4, 9, 4);
+                button.MinHeight = 28;
+                button.Background = Ui.Brush("#F8FAFC");
                 button.BorderThickness = new Thickness(0);
                 rightCol.Children.Add(button);
             }
             if (groups.Length == 0)
             {
-                var t = Ui.Text("Mọi nhắc việc đã được xử lý.", 12, "#087A5A");
-                t.Margin = new Thickness(0, 18, 0, 6);
-                rightCol.Children.Add(t);
+                var okRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 6) };
+                okRow.Children.Add(Ui.IconBadge("\uE73E", "#047857", "#ECFDF5", 28, 13, 8));
+                var t = Ui.Text("Mọi nhắc việc đã được xử lý gọn gàng.", 12, "#047857", true);
+                t.Margin = new Thickness(9, 0, 0, 0);
+                okRow.Children.Add(t);
+                rightCol.Children.Add(okRow);
             }
         }
 

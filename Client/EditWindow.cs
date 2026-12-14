@@ -47,26 +47,25 @@ public class EditWindow : Window
         MaxHeight = Math.Max(280, SystemParameters.WorkArea.Height - 40);
         MinWidth = 590; MinHeight = 280;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = Brush("#F5F7FB");
+        Background = Brush(Ui.Canvas);
         var root = new DockPanel(); Content = root;
 
-        var header = new Border { Background = Brushes.White, BorderBrush = Brush("#E5EAF3"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = compact ? new Thickness(28, 14, 28, 14) : new Thickness(28, 22, 28, 20) };
+        var header = new Border { Background = Brushes.White, BorderBrush = Brush(Ui.Line), BorderThickness = new Thickness(0, 0, 0, 1), Padding = compact ? new Thickness(26, 14, 26, 14) : new Thickness(26, 18, 26, 16), Effect = Ui.SoftShadow(10, 1, 0.04) };
         DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
         var headerContent = new StackPanel(); header.Child = headerContent;
-        var headingRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8), Visibility = compact ? Visibility.Collapsed : Visibility.Visible };
-        var badge = new Border { Background = Brush(readOnly ? "#EEF2F6" : Ui.Mint), CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4, 9, 4), HorizontalAlignment = HorizontalAlignment.Right,
-            Child = new TextBlock { Text = readOnly ? "CHỈ XEM" : "BIỂU MẪU", FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Brush(readOnly ? "#62718A" : Ui.Accent) } };
+        var headingRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6), Visibility = compact ? Visibility.Collapsed : Visibility.Visible };
+        var badge = Ui.DotBadge(readOnly ? "CHỈ XEM" : "BIỂU MẪU", readOnly ? Ui.Muted : Ui.Accent, readOnly ? "#F1F5F9" : Ui.Mint);
         DockPanel.SetDock(badge, Dock.Right); headingRow.Children.Add(badge);
-        headingRow.Children.Add(new TextBlock { Text = "DEMO QUẢN LÝ NHÂN SỰ  /  HỒ SƠ & NGHIỆP VỤ", Foreground = Brush("#62718A"), FontSize = 10, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        headingRow.Children.Add(new TextBlock { Text = "AMIS HRM  /  HỒ SƠ & NGHIỆP VỤ", Foreground = Brush(Ui.Accent), FontSize = 10, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         headerContent.Children.Add(headingRow);
-        var title = new TextBlock { FontSize = compact ? 21 : 25, FontWeight = FontWeights.SemiBold, Foreground = Brush(Ui.Ink), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, compact ? 0 : 7) };
+        var title = new TextBlock { FontSize = compact ? 19 : 22, FontWeight = FontWeights.SemiBold, Foreground = Brush(Ui.Ink), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, compact ? 0 : 4) };
         title.SetBinding(TextBlock.TextProperty, new Binding(nameof(Title)) { Source = this }); headerContent.Children.Add(title);
-        headerContent.Children.Add(new TextBlock { Text = readOnly ? "Thông tin được lưu trong hồ sơ nhân sự." : FormDescription(kind), Foreground = Brush("#62718A"), FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = compact ? Visibility.Collapsed : Visibility.Visible });
+        headerContent.Children.Add(new TextBlock { Text = readOnly ? "Thông tin được lưu trong hồ sơ nhân sự." : FormDescription(kind), Foreground = Brush(Ui.Muted), FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = compact ? Visibility.Collapsed : Visibility.Visible });
 
-        var footer = new Border { Background = Brushes.White, BorderBrush = Brush("#E5EAF3"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(28, 14, 28, 16) };
+        var footer = new Border { Background = Brushes.White, BorderBrush = Brush(Ui.Line), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(26, 12, 26, 14) };
         DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer);
         var footerContent = new StackPanel(); footer.Child = footerContent;
-        feedbackBox = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(11, 9, 11, 9), Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed, Child = feedback };
+        feedbackBox = new Border { CornerRadius = new CornerRadius(7), Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed, Child = feedback };
         footerContent.Children.Add(feedbackBox);
         var actions = new DockPanel(); footerContent.Children.Add(actions);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -76,7 +75,7 @@ public class EditWindow : Window
         if (!readOnly)
         {
             var saveLabel = onSave == null ? "Lưu thông tin" : "Kiểm tra & lưu";
-            var save = new Button { Content = saveLabel, MinWidth = 138, Margin = new Thickness(0), IsDefault = true, Background = Brush(Ui.Accent), Foreground = Brushes.White, BorderBrush = Brush(Ui.Accent) };
+            var save = new Button { Content = saveLabel, MinWidth = 140, Margin = new Thickness(0), IsDefault = true, Background = Brush(Ui.Accent), Foreground = Brushes.White, BorderBrush = Brush(Ui.Accent) };
             save.Click += async (_, _) =>
             {
                 try
@@ -92,15 +91,20 @@ public class EditWindow : Window
             };
             buttons.Children.Add(save);
         }
-        actions.Children.Add(new TextBlock { Text = readOnly ? "Chế độ xem hồ sơ" : "* Thông tin bắt buộc", FontSize = 11, Foreground = Brush("#62718A"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
+        actions.Children.Add(new TextBlock { Text = readOnly ? "Chế độ xem hồ sơ" : "* Thông tin bắt buộc", FontSize = 11, Foreground = Brush(Ui.Muted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
 
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = compact ? new Thickness(26, 14, 26, 6) : new Thickness(26, 22, 26, 10) };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = compact ? new Thickness(24, 14, 24, 6) : new Thickness(24, 18, 24, 10) };
         root.Children.Add(scroll); var sections = new StackPanel(); scroll.Content = sections;
         foreach (var group in fields.GroupBy(f => SectionFor(kind, f.Key)))
         {
-            var section = new Border { Background = Brushes.White, BorderBrush = Brush("#E5EAF3"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = compact ? new Thickness(18, 14, 18, 0) : new Thickness(22, 19, 22, 6), Margin = new Thickness(0, 0, 0, 16) };
-            sections.Children.Add(section); var sectionContent = new StackPanel(); section.Child = sectionContent;
-            sectionContent.Children.Add(new TextBlock { Text = group.Key, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush("#18243D"), Margin = new Thickness(0, 0, 0, 17), Visibility = compact ? Visibility.Collapsed : Visibility.Visible });
+            var sectionContent = new StackPanel();
+            var section = Ui.Card(sectionContent, compact ? new Thickness(18, 14, 18, 0) : new Thickness(20, 16, 20, 6));
+            section.Margin = new Thickness(0, 0, 0, 14);
+            sections.Children.Add(section);
+            var secHead = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14), Visibility = compact ? Visibility.Collapsed : Visibility.Visible };
+            secHead.Children.Add(new Border { Width = 3, Height = 15, Background = Brush(Ui.Accent), CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+            secHead.Children.Add(new TextBlock { Text = group.Key, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush(Ui.Ink) });
+            sectionContent.Children.Add(secHead);
             var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition()); sectionContent.Children.Add(grid);
             var sectionFields = new List<(FrameworkElement Element, bool Wide)>();
             foreach (var f in group)

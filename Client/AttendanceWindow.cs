@@ -49,17 +49,26 @@ public sealed class AttendanceWindow : Window
         periodBox.Text = string.IsNullOrWhiteSpace(initialPeriod) ? DateTime.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture) : initialPeriod.Trim();
         stdDaysBox.Text = rules["standardWorkDays"]?.ToString() is { Length: > 0 } sw ? sw : "26";
 
-        var root = new DockPanel { Margin = new Thickness(22) }; Content = root;
-        var head = new StackPanel { Margin = new Thickness(0, 0, 0, 14) }; DockPanel.SetDock(head, Dock.Top); root.Children.Add(head);
-        head.Children.Add(Ui.Text("Bảng chấm công tổng hợp & Tăng ca (OT)", 25, Ui.Ink, true));
-        head.Children.Add(new TextBlock
+        var root = new DockPanel { Background = Ui.Brush(Ui.Canvas) }; Content = root;
+
+        // MISA AMIS Chấm công Top Header Bar
+        var topBanner = new Border { Background = Brushes.White, BorderBrush = Ui.Brush(Ui.Line), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(22, 14, 22, 12), Effect = Ui.SoftShadow(10, 1, 0.04) };
+        DockPanel.SetDock(topBanner, Dock.Top); root.Children.Add(topBanner);
+        var head = new StackPanel(); topBanner.Child = head;
+        var titleDock = new DockPanel { Margin = new Thickness(0, 0, 0, 10) }; head.Children.Add(titleDock);
+        var modIcon = Ui.IconBadge("\uE823", "#059669", "#ECFDF5", 40, 18, 11); modIcon.Margin = new Thickness(0, 0, 12, 0);
+        DockPanel.SetDock(modIcon, Dock.Left); titleDock.Children.Add(modIcon);
+        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; titleDock.Children.Add(titleStack);
+        titleStack.Children.Add(Ui.Text("AMIS CHẤM CÔNG  /  BẢNG CÔNG & TĂNG CA THÁNG", 10, "#059669", true));
+        titleStack.Children.Add(Ui.Text("Bảng chấm công tổng hợp & Tăng ca (OT)", 20, Ui.Ink, true));
+        titleStack.Children.Add(new TextBlock
         {
-            Text = "Tự động tổng hợp ngày công từ Hồ sơ nhân sự gốc, Đơn nghỉ phép đã duyệt và Đơn tăng ca (150% / 200% / 300%). Dữ liệu đã tổng hợp tự động liên thông sang Bảng lương tháng.",
-            Foreground = Ui.Brush(Ui.Muted), FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 12)
+            Text = "Tự động tổng hợp ngày công từ Hồ sơ nhân sự gốc, Đơn nghỉ phép đã duyệt và Đơn tăng ca (150% / 200% / 300%), liên thông trực tiếp sang Bảng lương.",
+            Foreground = Ui.Brush(Ui.Muted), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
         });
 
         var controls = new WrapPanel { VerticalAlignment = VerticalAlignment.Center }; head.Children.Add(controls);
-        controls.Children.Add(Label("Kỳ công (yyyy-MM)")); controls.Children.Add(periodBox);
+        controls.Children.Add(Label("Kỳ công")); controls.Children.Add(periodBox);
         controls.Children.Add(Label("Công chuẩn")); controls.Children.Add(stdDaysBox);
         controls.Children.Add(Label("Ca mặc định")); controls.Children.Add(shiftBox);
         controls.Children.Add(Action("Tải bảng công", Reload));
@@ -74,12 +83,14 @@ public sealed class AttendanceWindow : Window
             controls.Children.Add(Action("Chốt bảng công", LockPeriod));
         head.Children.Add(feedback);
 
-        var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0) }; DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer);
+        var bodyWrap = new DockPanel { Margin = new Thickness(20, 14, 20, 16) }; root.Children.Add(bodyWrap);
+        var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0) }; DockPanel.SetDock(footer, Dock.Bottom); bodyWrap.Children.Add(footer);
         var exportBar = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right }; DockPanel.SetDock(exportBar, Dock.Right); footer.Children.Add(exportBar);
         exportBar.Children.Add(Action("Xuất Excel bảng công", ExportAttendanceExcel));
         if (openPayroll != null)
             exportBar.Children.Add(Action("→ Mở Bảng lương kỳ này", () => openPayroll(periodBox.Text.Trim()), primary: true));
-        footer.Children.Add(totals);
+        var totalsPill = new Border { Background = Brushes.White, BorderBrush = Ui.Brush("#E6EAF2"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 7, 12, 7), VerticalAlignment = VerticalAlignment.Center, Child = totals };
+        footer.Children.Add(totalsPill);
 
         var columns = new Field[]
         {
@@ -103,7 +114,7 @@ public sealed class AttendanceWindow : Window
             if (Selected() is JsonObject row && openEmployee != null)
                 await Guard(() => openEmployee(S(row, "employeeId")));
         };
-        root.Children.Add(Ui.Card(grid, new Thickness(10)));
+        bodyWrap.Children.Add(Ui.Card(grid, new Thickness(0)));
     }
 
     static string S(JsonObject o, string key) => o[key]?.ToString() ?? "";
@@ -111,7 +122,7 @@ public sealed class AttendanceWindow : Window
     static TextBlock Label(string text) => new() { Text = text, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush(Ui.Muted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 6) };
     Button Action(string text, Func<Task> run, bool primary = false)
     {
-        var b = new Button { Content = text, FontSize = 12, Padding = new Thickness(11, 7, 11, 7), Margin = new Thickness(0, 0, 8, 6), Background = primary ? Ui.Brush(Ui.Accent) : Brushes.White, Foreground = primary ? Brushes.White : Ui.Brush(Ui.Ink) };
+        var b = new Button { Content = text, FontSize = 12, Padding = new Thickness(11, 6, 11, 6), Margin = new Thickness(0, 0, 7, 6), Background = primary ? Ui.Brush(Ui.Accent) : Brushes.White, Foreground = primary ? Brushes.White : Ui.Brush(Ui.Ink), BorderBrush = primary ? Ui.Brush(Ui.Accent) : Ui.Brush("#D6DCE5") };
         b.Click += async (_, _) => await Guard(run);
         return b;
     }

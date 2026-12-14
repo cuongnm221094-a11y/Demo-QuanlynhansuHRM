@@ -226,21 +226,22 @@ public static class DocumentTemplates
     const string PayslipCss = """
         <style>
           * { box-sizing: border-box; }
-          body { font-family: "Segoe UI", system-ui, sans-serif; color: #172B39; background: #F4F7FA; margin: 0; padding: 24px; }
+          body { font-family: "Segoe UI", system-ui, sans-serif; color: #1F2937; background: #F1F4F9; margin: 0; padding: 24px; }
           .toolbar { max-width: 760px; margin: 0 auto 14px; display: flex; justify-content: space-between; align-items: center; }
-          .slip { max-width: 760px; margin: 0 auto 24px; background: #fff; border: 1px solid #DCE6ED; border-radius: 12px; padding: 26px 32px; page-break-after: always; }
+          .slip { max-width: 760px; margin: 0 auto 24px; background: #fff; border: 1px solid #E5E7EB; border-radius: 12px; padding: 26px 32px; page-break-after: always; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05); }
           .slip:last-child { page-break-after: auto; }
-          .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0F665E; padding-bottom: 14px; margin-bottom: 16px; }
-          .brand { font-size: 12px; font-weight: 700; color: #0F665E; text-transform: uppercase; }
-          h1 { margin: 4px 0; font-size: 21px; }
-          .sub { color: #506574; font-size: 13px; }
-          .btn { background: #0F665E; color: #fff; border: 0; border-radius: 7px; padding: 8px 15px; font-weight: 600; cursor: pointer; }
+          .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563EB; padding-bottom: 14px; margin-bottom: 16px; }
+          .brand { font-size: 12px; font-weight: 700; color: #2563EB; text-transform: uppercase; letter-spacing: 0.4px; }
+          h1 { margin: 4px 0; font-size: 21px; color: #111827; }
+          .sub { color: #64748B; font-size: 13px; }
+          .btn { background: #2563EB; color: #fff; border: 0; border-radius: 7px; padding: 8px 15px; font-weight: 600; cursor: pointer; }
+          .btn:hover { background: #1D4ED8; }
           table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-          th, td { border: 1px solid #DCE6ED; padding: 7px 10px; }
-          th { background: #F4F7FA; text-align: left; color: #34415A; }
+          th, td { border: 1px solid #E5E7EB; padding: 8px 10px; }
+          th { background: #F8FAFC; text-align: left; color: #475569; }
           td.num { text-align: right; font-variant-numeric: tabular-nums; }
-          tr.total td { background: #E8F4F0; font-weight: 700; color: #0F665E; font-size: 15px; }
-          @media print { body { background: #fff; padding: 0; } .toolbar, .btn { display: none; } .slip { border: 0; margin: 0; } }
+          tr.total td { background: #EBF3FF; font-weight: 700; color: #1D4ED8; font-size: 15px; }
+          @media print { body { background: #fff; padding: 0; } .toolbar, .btn { display: none; } .slip { border: 0; margin: 0; box-shadow: none; } }
         </style>
         """;
 
@@ -278,15 +279,16 @@ public static class DocumentTemplates
         sb.AppendLine("""
             <style>
               * { box-sizing: border-box; }
-              body { font-family: "Times New Roman", Georgia, serif; color: #111; background: #F4F7FA; margin: 0; padding: 24px; line-height: 1.65; }
-              .sheet { max-width: 820px; margin: 0 auto; background: #fff; border: 1px solid #DCE6ED; border-radius: 8px; padding: 48px 56px; }
+              body { font-family: "Times New Roman", Georgia, serif; color: #111827; background: #F1F4F9; margin: 0; padding: 24px; line-height: 1.65; }
+              .sheet { max-width: 820px; margin: 0 auto; background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; padding: 48px 56px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05); }
               .bar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
-              .btn { font-family: "Segoe UI", sans-serif; background: #0F665E; color: #fff; border: 0; border-radius: 7px; padding: 8px 16px; font-weight: 600; cursor: pointer; }
+              .btn { font-family: "Segoe UI", sans-serif; background: #2563EB; color: #fff; border: 0; border-radius: 7px; padding: 8px 16px; font-weight: 600; cursor: pointer; }
+              .btn:hover { background: #1D4ED8; }
               p { margin: 6px 0; font-size: 14pt; }
               .sigs { display: flex; justify-content: space-between; margin-top: 42px; text-align: center; }
               .sigs div { width: 45%; }
               .sigs strong { display: block; margin-bottom: 64px; }
-              @media print { body { background: #fff; padding: 0; } .sheet { border: 0; padding: 0; max-width: none; } .bar { display: none; } }
+              @media print { body { background: #fff; padding: 0; } .sheet { border: 0; padding: 0; max-width: none; box-shadow: none; } .bar { display: none; } }
             </style>
             """);
         sb.AppendLine("</head><body><div class=\"sheet\"><div class=\"bar\"><button class=\"btn\" onclick=\"window.print()\">In / Lưu PDF</button></div>");
