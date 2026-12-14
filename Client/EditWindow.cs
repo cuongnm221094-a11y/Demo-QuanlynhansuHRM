@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
@@ -54,12 +54,12 @@ public class EditWindow : Window
         DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
         var headerContent = new StackPanel(); header.Child = headerContent;
         var headingRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8), Visibility = compact ? Visibility.Collapsed : Visibility.Visible };
-        var badge = new Border { Background = Brush(readOnly ? "#EEF2F6" : "#EDF0FF"), CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4, 9, 4), HorizontalAlignment = HorizontalAlignment.Right,
-            Child = new TextBlock { Text = readOnly ? "CHỈ XEM" : "BIỂU MẪU", FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Brush(readOnly ? "#62718A" : "#465FFF") } };
+        var badge = new Border { Background = Brush(readOnly ? "#EEF2F6" : Ui.Mint), CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4, 9, 4), HorizontalAlignment = HorizontalAlignment.Right,
+            Child = new TextBlock { Text = readOnly ? "CHỈ XEM" : "BIỂU MẪU", FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Brush(readOnly ? "#62718A" : Ui.Accent) } };
         DockPanel.SetDock(badge, Dock.Right); headingRow.Children.Add(badge);
         headingRow.Children.Add(new TextBlock { Text = "BẢO LAI  /  QUẢN LÝ NHÂN SỰ", Foreground = Brush("#62718A"), FontSize = 10, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         headerContent.Children.Add(headingRow);
-        var title = new TextBlock { FontSize = compact ? 21 : 25, FontWeight = FontWeights.SemiBold, Foreground = Brush("#18243D"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, compact ? 0 : 7) };
+        var title = new TextBlock { FontSize = compact ? 21 : 25, FontWeight = FontWeights.SemiBold, Foreground = Brush(Ui.Ink), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, compact ? 0 : 7) };
         title.SetBinding(TextBlock.TextProperty, new Binding(nameof(Title)) { Source = this }); headerContent.Children.Add(title);
         headerContent.Children.Add(new TextBlock { Text = readOnly ? "Thông tin được lưu trong hồ sơ nhân sự." : FormDescription(kind), Foreground = Brush("#62718A"), FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = compact ? Visibility.Collapsed : Visibility.Visible });
 
@@ -76,7 +76,7 @@ public class EditWindow : Window
         if (!readOnly)
         {
             var saveLabel = onSave == null ? "Lưu thông tin" : "Kiểm tra & lưu";
-            var save = new Button { Content = saveLabel, MinWidth = 138, Margin = new Thickness(0), IsDefault = true, Background = Brush("#465FFF"), Foreground = Brushes.White, BorderBrush = Brush("#465FFF") };
+            var save = new Button { Content = saveLabel, MinWidth = 138, Margin = new Thickness(0), IsDefault = true, Background = Brush(Ui.Accent), Foreground = Brushes.White, BorderBrush = Brush(Ui.Accent) };
             save.Click += async (_, _) =>
             {
                 try
@@ -143,19 +143,28 @@ public class EditWindow : Window
                 var suggestions = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) }; sectionContent.Children.Add(suggestions);
                 void AddSuggestion(string label, Action calculate)
                 {
-                    var suggest = new Button { Content = label, FontSize = 11, Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(0, 0, 8, 6), Background = Brush("#F0F3FF"), Foreground = Brush("#465FFF"), BorderBrush = Brush("#DFE5FF") };
+                    var suggest = new Button { Content = label, FontSize = 11, Padding = new Thickness(12, 7, 12, 7), Margin = new Thickness(0, 0, 8, 6), Background = Brush(Ui.Mint), Foreground = Brush(Ui.Accent), BorderBrush = Brush("#C4E2DA") };
                     suggest.Click += (_, _) => { try { calculate(); ShowFeedback("Đã điền giá trị gợi ý. Bạn có thể điều chỉnh trước khi lưu.", false); } catch (Exception ex) { ShowFeedback(ex.Message, true); } };
                     suggestions.Children.Add(suggest);
                 }
                 if (group.Key == "Thu nhập & phụ cấp") AddSuggestion("Tính KPI & phụ cấp", () =>
                 {
-                    var b = Collect(); var total = decimal.Parse(b["currentSalary"]!.ToString(), CultureInfo.InvariantCulture); var basic = decimal.Parse(b["baseSalary"]!.ToString(), CultureInfo.InvariantCulture); var rate = decimal.Parse(rules["kpiRate"]!.ToString(), CultureInfo.InvariantCulture);
-                    var (kpi, allowance) = Calculations.Salary(total, basic, rate); Set("kpi", kpi.ToString(CultureInfo.InvariantCulture)); Set("allowance", allowance.ToString(CultureInfo.InvariantCulture));
+                    var b = Collect();
+                    if (!decimal.TryParse(b["currentSalary"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var total)
+                        || !decimal.TryParse(b["baseSalary"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var basic))
+                    {
+                        throw new Exception("Nhập tổng lương và lương cơ bản hợp lệ trước khi tính gợi ý.");
+                    }
+                    var rate = decimal.TryParse(rules["kpiRate"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var configuredRate) ? configuredRate : 0.3m;
+                    var (kpi, allowance) = Calculations.Salary(total, basic, rate);
+                    Set("kpi", kpi.ToString(CultureInfo.InvariantCulture));
+                    Set("allowance", allowance.ToString(CultureInfo.InvariantCulture));
                 });
                 else if (kind == "employees") AddSuggestion("Tính ngày hết thử việc", () =>
                 {
                     var start = ((DatePicker)controls["probationStart"]).SelectedDate ?? throw new Exception("Nhập ngày bắt đầu thử việc.");
-                    ((DatePicker)controls["probationEnd"]).SelectedDate = Calculations.ProbationEnd(start, int.Parse(rules["probationDays"]!.ToString()));
+                    var probationDays = int.TryParse(rules["probationDays"]?.ToString(), out var configuredDays) && configuredDays is >= 1 and <= 365 ? configuredDays : 60;
+                    ((DatePicker)controls["probationEnd"]).SelectedDate = Calculations.ProbationEnd(start, probationDays);
                 });
                 else
                 {
@@ -197,8 +206,8 @@ public class EditWindow : Window
     }
     void ShowFeedback(string text, bool error)
     {
-        feedback.Text = text; feedback.Foreground = Brush(error ? "#B42318" : "#2856A4");
-        feedbackBox.Background = Brush(error ? "#FFF0EE" : "#EEF4FF"); feedbackBox.Visibility = Visibility.Visible;
+        feedback.Text = text; feedback.Foreground = Brush(error ? "#B42318" : Ui.Accent);
+        feedbackBox.Background = Brush(error ? "#FFF0EE" : Ui.Mint); feedbackBox.Visibility = Visibility.Visible;
     }
     static string FormTitle(string kind) => kind switch
     {
@@ -248,7 +257,7 @@ public class EditWindow : Window
             "password" => "Thông tin bảo mật", "rules" => "Cấu hình tính toán", _ => "Thông tin chi tiết"
         };
     }
-    static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
+    static SolidColorBrush Brush(string color) => Ui.Brush(color);
     static string S(JsonObject item, string key) => item[key]?.ToString() ?? "";
     static bool Same(string a, string b) => a.Trim().Equals(b.Trim(), StringComparison.CurrentCultureIgnoreCase);
     static bool Active(JsonObject item) => S(item, "active") is not ("false" or "False" or "0");

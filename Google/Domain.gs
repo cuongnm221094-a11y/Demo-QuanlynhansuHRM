@@ -15,11 +15,16 @@ var Domain = (function () {
     if (!/^[+\-]?(?:\d+(?:,\d{3})*)(?:\.\d+)?$/.test(text)) return NaN;
     return Number(text.replace(/,/g, ''));
   }
-  function validate(kind, o, db, id) {
+  function validate(kind, o, db, id, context) {
     if (kinds.indexOf(kind) < 0 || kind === 'files') return 'Loại dữ liệu không hợp lệ.';
     if (kind === 'employees') {
       if (!s(o, 'code') || !s(o, 'name')) return 'Cần nhập mã và họ tên nhân viên.';
-      if (db.records(kind).some(function (e) { return s(e, 'id') !== id && s(e, 'code').toLowerCase() === s(o, 'code').toLowerCase(); })) return 'Mã nhân viên đã tồn tại.';
+      var lowerCode = s(o, 'code').toLowerCase();
+      if (context && context.existingCodes) {
+        if (context.existingCodes[lowerCode] && context.existingCodes[lowerCode] !== id) return 'Mã nhân viên đã tồn tại.';
+      } else if (db.records(kind).some(function (e) { return s(e, 'id') !== id && s(e, 'code').toLowerCase() === lowerCode; })) {
+        return 'Mã nhân viên đã tồn tại.';
+      }
     } else if (s(db.record(s(o, 'employeeId')), 'kind') !== 'employees') return 'Nhân viên không tồn tại.';
     if ((kind === 'employees' || kind === 'statuses') && ['Thử việc', 'Đang làm', 'Tạm nghỉ', 'Đã nghỉ'].indexOf(s(o, 'status')) < 0) return 'Trạng thái phải là Thử việc, Đang làm, Tạm nghỉ hoặc Đã nghỉ.';
     var dates = ['birthDate', 'idDate', 'joinDate', 'probationStart', 'probationEnd', 'startDate', 'endDate', 'signedDate', 'eventDate', 'decisionDate', 'effectiveDate', 'terminationDate'];

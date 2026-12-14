@@ -56,22 +56,41 @@ function CloudStore(options) {
   this.sheetId=options.sheetId||properties.getProperty('SPREADSHEET_ID');
   if(!this.sheetId)fail('Chưa thiết lập Google Sheets. Quản trị chạy setupNewWorkspace trong Apps Script.',503);
   this.sheetMap=options.sheetMap||JSON.parse(properties.getProperty('SHEET_IDS')||'{}');
-  this.data={}; this.original={}; this.dirty=new Set(); this.createdFiles=[]; this.commitAttempted=false;
+  this.data={}; this.original={}; this.dirty=new Set(); this.createdFiles=[]; this.commitAttempted=false; this.byId=Object.create(null);
   var kinds=options.light?['users','meta']:Object.keys(CLOUD_TABLES), self=this;
   var ranges=kinds.map(function(kind){if(self.sheetMap[kind]===undefined)fail('Thiếu danh mục '+kind+'.',503);return "'"+CLOUD_TABLES[kind].replace(/'/g,"''")+"'!A:ZZ";});
   var response=Sheets.Spreadsheets.Values.batchGet(this.sheetId,{ranges:ranges,valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:'FORMATTED_STRING'});
-  kinds.forEach(function(kind,i){var values=((response.valueRanges||[])[i]||{}).values||[];self.data[kind]=cloudRows(values);self.original[kind]={rows:values.length,columns:values.reduce(function(n,r){return Math.max(n,r.length);},1)};});
+  kinds.forEach(function(kind,i){
+    var values=((response.valueRanges||[])[i]||{}).values||[];
+    self.data[kind]=cloudRows(values);
+    self.original[kind]={rows:values.length,columns:values.reduce(function(n,r){return Math.max(n,r.length);},1)};
+    if(CLOUD_KINDS.indexOf(kind)>=0){
+      self.data[kind].forEach(function(row){ if(row&&row.id) self.byId[row.id]=row; });
+    }
+  });
   this.users=this.data.users||[]; this.audits=this.data.audit||[];
   var revision=(this.data.meta||[]).filter(function(x){return x.id==='revision';})[0];
   this.revision=revision?String(revision.value):'0';
 }
 CloudStore.prototype.records=function(kind){return this.data[kind]||[];};
-CloudStore.prototype.record=function(id){if(!id)return null;for(var i=0;i<CLOUD_KINDS.length;i++){var row=this.records(CLOUD_KINDS[i]).filter(function(x){return x.id===id;})[0];if(row)return row;}return null;};
+CloudStore.prototype.record=function(id){
+  if(!id)return null;
+  var indexed=this.byId&&this.byId[id];
+  if(indexed&&indexed.id===id&&this.data[indexed.kind]&&this.data[indexed.kind].indexOf(indexed)>=0)return indexed;
+  for(var i=0;i<CLOUD_KINDS.length;i++){
+    var list=this.records(CLOUD_KINDS[i]);
+    for(var j=0;j<list.length;j++){if(list[j].id===id){if(this.byId)this.byId[id]=list[j];return list[j];}}
+  }
+  return null;
+};
 CloudStore.prototype.rules=function(){var row=this.records('config').filter(function(x){return x.id==='rules';})[0];return clone(row?row.body:{probationDays:60,kpiRate:0.3,warningDays:60,termMode:'fixed'});};
 CloudStore.prototype.put=function(row){
   if(CLOUD_KINDS.indexOf(row.kind)<0 || !row.id)fail('Loại dữ liệu hoặc mã bản ghi không hợp lệ.');
   var list=this.data[row.kind]||(this.data[row.kind]=[]), index=list.findIndex(function(x){return x.id===row.id;});
-  if(index<0)list.push(clone(row));else list[index]=clone(row);this.dirty.add(row.kind);
+  var saved=clone(row);
+  if(index<0)list.push(saved);else list[index]=saved;
+  if(this.byId)this.byId[saved.id]=saved;
+  this.dirty.add(row.kind);
 };
 CloudStore.prototype.audit=function(actor,action,target,before,after){
   function json(value){return value===undefined||value===null?'':typeof value==='string'?value:JSON.stringify(value);}
@@ -84,7 +103,10 @@ CloudStore.prototype.receipt=function(id,actor,hash){
   return clone(row.result);
 };
 CloudStore.prototype.addReceipt=function(id,actor,hash,result){
-  this.data.requests.push({id:id,actorId:actor,hash:hash,result:clone(result),stamp:nowIso()});this.dirty.add('requests');
+  var requests=this.data.requests||(this.data.requests=[]);
+  requests.push({id:id,actorId:actor,hash:hash,result:clone(result),stamp:nowIso()});
+  if(requests.length>2000)this.data.requests=requests.slice(requests.length-2000);
+  this.dirty.add('requests');
 };
 CloudStore.prototype.commit=function(){
   if(!this.dirty.size)return this.revision;

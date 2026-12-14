@@ -19,10 +19,22 @@ var Operations = (function () {
 
   function organization(db) {
     var current = employees(db), departments = list(db, 'org_departments'), positions = list(db, 'org_positions');
-    departments.forEach(function (d) { d.employeeCount = current.filter(function (e) { return same(e.department, d.name) && e.status !== 'Đã nghỉ'; }).length; });
-    return { departments: departments, positions: positions,
-      legacyDepartments: strings(current.map(function (e) { return s(e, 'department'); }).filter(function (name) { return !departments.some(function (d) { return same(d.name, name); }); })),
-      legacyPositions: strings(current.map(function (e) { return s(e, 'position'); }).filter(function (name) { return !positions.some(function (p) { return same(p.name, name); }); })) };
+    var deptCounts = Object.create(null), knownDepts = Object.create(null), knownPositions = Object.create(null);
+    departments.forEach(function (d) { knownDepts[String(d.name || '').toLocaleLowerCase('vi')] = true; });
+    positions.forEach(function (p) { knownPositions[String(p.name || '').toLocaleLowerCase('vi')] = true; });
+    current.forEach(function (e) {
+      if (e.status !== 'Đã nghỉ' && e.department) {
+        var key = String(e.department).toLocaleLowerCase('vi');
+        deptCounts[key] = (deptCounts[key] || 0) + 1;
+      }
+    });
+    departments.forEach(function (d) { d.employeeCount = deptCounts[String(d.name || '').toLocaleLowerCase('vi')] || 0; });
+    return {
+      departments: departments,
+      positions: positions,
+      legacyDepartments: strings(current.map(function (e) { return s(e, 'department'); }).filter(function (name) { return name && !knownDepts[String(name).toLocaleLowerCase('vi')]; })),
+      legacyPositions: strings(current.map(function (e) { return s(e, 'position'); }).filter(function (name) { return name && !knownPositions[String(name).toLocaleLowerCase('vi')]; }))
+    };
   }
 
   function adopt(db, actor) {
@@ -65,29 +77,51 @@ var Operations = (function () {
     return write(db, ctx.username, 'Danh mục ' + section, row, old);
   }
 
-  function validateAssignment(value, db, baseline) {
-    var departments = list(db, 'org_departments'), positions = list(db, 'org_positions'), department = s(value, 'department'), departmentId = '';
-    var pairs = [['department', departments], ['position', positions]];
+  function createAssignmentContext(db) {
+    var departments = db.records('org_departments'), positions = db.records('org_positions');
+    var deptByName = Object.create(null), posByName = Object.create(null);
+    departments.forEach(function (d) { var k = String(d.name || '').toLocaleLowerCase('vi'); if (k && !deptByName[k]) deptByName[k] = d; });
+    positions.forEach(function (p) { var k = String(p.name || '').toLocaleLowerCase('vi'); if (k && !posByName[k]) posByName[k] = p; });
+    var legacy = { department: null, position: null };
+    function hasLegacy(key, name) {
+      if (!legacy[key]) {
+        var set = Object.create(null);
+        ['employees', 'statuses', 'contracts'].forEach(function (kind) {
+          db.records(kind).forEach(function (row) {
+            var v = s(row, key); if (v) set[v.toLocaleLowerCase('vi')] = true;
+          });
+        });
+        legacy[key] = set;
+      }
+      return !!legacy[key][String(name || '').toLocaleLowerCase('vi')];
+    }
+    return { departments: departments, positions: positions, deptByName: deptByName, posByName: posByName, hasLegacy: hasLegacy };
+  }
+
+  function validateAssignment(value, db, baseline, context) {
+    var ctx = context || createAssignmentContext(db);
+    var department = s(value, 'department'), departmentId = '';
+    var pairs = [['department', ctx.departments, ctx.deptByName], ['position', ctx.positions, ctx.posByName]];
     for (var i = 0; i < pairs.length; i++) {
-      var key = pairs[i][0], catalog = pairs[i][1], name = s(value, key);
+      var key = pairs[i][0], catalog = pairs[i][1], byName = pairs[i][2], name = s(value, key);
       if (!name) { delete value[key + 'Id']; continue; }
-      var found = catalog.find(function (row) { return same(row.name, name); }), specified = s(value, key + 'Id');
+      var found = byName[name.toLocaleLowerCase('vi')], specified = s(value, key + 'Id');
       if (specified && (!found || found.id !== specified)) return 'Mã liên kết ' + (key === 'department' ? 'phòng ban' : 'chức danh') + ' không khớp tên đã chọn.';
       if (found) {
         var unchanged = baseline && same(s(baseline, key), name);
         if (!active(found) && !unchanged) return 'Danh mục ' + name + ' đã ngừng sử dụng.';
         if (key === 'position' && s(found, 'departmentId')) {
-          var effectiveDepartment = department || s(baseline, 'department'), target = departments.find(function (d) { return same(d.name, effectiveDepartment); });
+          var effectiveDepartment = department || s(baseline, 'department'), target = ctx.deptByName[effectiveDepartment.toLocaleLowerCase('vi')];
           if (!target || target.id !== found.departmentId) return 'Chức danh đã chọn không thuộc phòng ban này.';
         }
         value[key] = found.name; value[key + 'Id'] = found.id; if (key === 'department') departmentId = found.id;
       } else {
         delete value[key + 'Id'];
-        if (catalog.length && !['employees', 'statuses', 'contracts'].some(function (kind) { return list(db, kind).some(function (row) { return same(s(row, key), name); }); })) return 'Tên ' + (key === 'department' ? 'phòng ban' : 'chức danh') + ' chưa có trong danh mục. Quản trị viên cần khai báo trước.';
+        if (catalog.length && !ctx.hasLegacy(key, name)) return 'Tên ' + (key === 'department' ? 'phòng ban' : 'chức danh') + ' chưa có trong danh mục. Quản trị viên cần khai báo trước.';
       }
     }
     if (department && !s(value, 'position') && baseline) {
-      var current = positions.find(function (p) { return same(p.name, s(baseline, 'position')); });
+      var current = ctx.posByName[s(baseline, 'position').toLocaleLowerCase('vi')];
       if (current && s(current, 'departmentId') && current.departmentId !== departmentId) return 'Chọn chức danh phù hợp với phòng ban mới.';
     }
     return null;
@@ -166,5 +200,5 @@ var Operations = (function () {
     }
     return undefined;
   }
-  return { route: route, organization: organization, validateAssignment: validateAssignment, tasks: tasks, addWorkflowTasks: addWorkflowTasks, appendReminders: appendReminders, appendTaskReminders: appendReminders };
+  return { route: route, organization: organization, createAssignmentContext: createAssignmentContext, validateAssignment: validateAssignment, tasks: tasks, addWorkflowTasks: addWorkflowTasks, appendReminders: appendReminders, appendTaskReminders: appendReminders };
 })();

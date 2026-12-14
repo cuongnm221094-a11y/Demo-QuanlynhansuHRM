@@ -97,7 +97,7 @@ function cloudRoute(ctx,db,path,method,body) {
   }
   if((match=/^records\/([^/?]+)$/.exec(path))){
     var kind=match[1];if(CLOUD_PUBLIC_KINDS.indexOf(kind)<0)fail('Danh mục không hợp lệ.');if(!cloudCan(ctx,kind,method!=='GET'))fail('Bạn không có quyền truy cập danh mục này.',403);
-    if(method==='GET')return db.records(kind).map(function(row){return cloudPublic(ctx,db,row);});
+    if(method==='GET')return Workspace.publicRecords(db,kind,ctx.role!=='viewer');
     if(method==='POST')return cloudSave(ctx,db,kind,body);
   }
   if((match=/^record\/([^/?]+)$/.exec(path))&&method==='GET'){
@@ -138,8 +138,21 @@ function cloudImportEmployees(ctx,db,body) {
   if(!cloudCan(ctx,'employees',true))fail('Bạn không có quyền nhập dữ liệu.',403);
   if(!Array.isArray(body.rows)||!body.rows.length||body.rows.length>5000||!/^[0-9a-fA-F-]{36}$/.test(body.batchId||''))fail('Lô nhập không hợp lệ (1–5000 hồ sơ).');
   var replay=db.audits.filter(function(x){return x.action==='Import'&&x.target===body.batchId;})[0];if(replay)return JSON.parse(replay.after_json);
-  body.rows.forEach(function(input,index){if(!input||Array.isArray(input)||typeof input!=='object')fail('Dòng '+(index+1)+' không hợp lệ.');var row=clone(input),id=uid(),error=Operations.validateAssignment(row,db);if(error)fail('Dòng '+(index+1)+': '+error);error=Domain.validate('employees',row,db,id);if(error)fail('Dòng '+(index+1)+': '+error);row.id=id;row.kind='employees';row.version=1;row.updatedAt=nowIso();db.put(row);db.audit(ctx.username,'Nhập hồ sơ',id,'',row);});
-  var result={count:body.rows.length,batchId:body.batchId};db.audit(ctx.username,'Import',body.batchId,'',result);return result;
+  var existingCodes=Object.create(null);
+  db.records('employees').forEach(function(e){var c=Domain.s(e,'code').toLowerCase();if(c)existingCodes[c]=e.id;});
+  var assignmentCtx=Operations.createAssignmentContext(db), domainCtx={existingCodes:existingCodes}, prepared=[];
+  body.rows.forEach(function(input,index){
+    if(!input||Array.isArray(input)||typeof input!=='object')fail('Dòng '+(index+1)+' không hợp lệ.');
+    var row=clone(input),id=uid(),error=Operations.validateAssignment(row,db,null,assignmentCtx);
+    if(error)fail('Dòng '+(index+1)+': '+error);
+    error=Domain.validate('employees',row,db,id,domainCtx);
+    if(error)fail('Dòng '+(index+1)+': '+error);
+    existingCodes[Domain.s(row,'code').toLowerCase()]=id;
+    row.id=id;row.kind='employees';row.version=1;row.updatedAt=nowIso();
+    prepared.push(row);
+  });
+  prepared.forEach(function(row){db.put(row);db.audit(ctx.username,'Nhập hồ sơ',row.id,'',row);});
+  var result={count:prepared.length,batchId:body.batchId};db.audit(ctx.username,'Import',body.batchId,'',result);return result;
 }
 function cloudSaveUser(ctx,db,body) {
   cloudAdmin(ctx);var email=cloudString(body.email||body.username).toLowerCase(),role=cloudString(body.role),active=String(body.active)==='0'?0:1,id=cloudString(body.id)||uid(),old=db.users.filter(function(x){return x.id===id;})[0];

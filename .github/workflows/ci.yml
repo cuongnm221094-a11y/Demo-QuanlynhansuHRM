@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server-and-google-tests:
+    name: Server & Google Apps Script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: ga
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run Server integration tests
+        run: dotnet test tests/ServerTests/ServerTests.csproj -c Release
+      - name: Run Google Apps Script tests
+        run: |
+          node tests/google-setup.mjs
+          node tests/google-core.mjs
+          node tests/google-domain.mjs
+          node tests/google-operations.mjs
+
+  windows-client-tests:
+    name: Windows WPF Client build & tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: ga
+      - name: Build Client
+        run: dotnet build Client/Client.csproj -c Release
+      - name: Run GoogleClient tests
+        run: dotnet run --project tests/GoogleClient/GoogleClient.csproj -c Release
+      - name: Run GoogleSync UI & SQLite tests
+        run: dotnet run --project tests/GoogleSync/GoogleSync.csproj -c Release

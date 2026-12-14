@@ -112,4 +112,9 @@ const conflictPlan = W.prepare(db2, { operation: 'contract', requestId: crypto.r
 db2.put({ ...conflictPlan.records[2].body, version: 9 });
 throws(() => W.apply(db2, conflictPlan, 'admin'), 409, 'Late conflict in final companion is detected before first write');
 equal(db2.records('contracts').length, 0, 'Late companion conflict does not partially apply contract');
+const bdayEmp = employee(db2, 'BDAY', { birthDate: '1994-12-18', status: 'Tạm nghỉ' });
+const dash2 = W.dashboard(db2, true);
+equal(dash2.onLeave, 1, 'Dashboard counts on-leave employees');
+equal(dash2.birthdays.length, 1, 'Dashboard lists active/on-leave birthdays in current month');
+equal(dash2.birthdays[0].employeeId, bdayEmp.id, 'Dashboard birthday references matching employee');
 console.log(`${checks} Google domain/workflow checks passed (pure business logic, no Google service calls).`);

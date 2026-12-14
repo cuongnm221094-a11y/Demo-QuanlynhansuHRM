@@ -20,6 +20,7 @@ public partial class MainWindow {
     CheckBox contractColumns=new();
     bool showDistribution;
     string loadedAt="";
+    System.Windows.Threading.DispatcherTimer? searchDebounce;
 
     (StackPanel panel,TextBox address,TextBox user,PasswordBox pass) LoginView(){
         var outer=new Grid{Margin=new Thickness(42)};Content=outer;
@@ -41,6 +42,7 @@ public partial class MainWindow {
     }
 
     void ShowShell(){
+        searchDebounce?.Stop();
         navigation.Clear();pageViews.Clear();showDistribution=false;employeeQuickView=false;
         var root=new Grid{Background=Ui.Brush(Ui.Canvas)};root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(206)});root.ColumnDefinitions.Add(new ColumnDefinition());Content=root;
         root.Resources[typeof(ScrollBar)]=FindResource("WorkspaceScrollBar");
@@ -65,6 +67,7 @@ public partial class MainWindow {
             Group("Quản trị","users","audit");
             links.Children.Add(NavButton("rules","Quy tắc tính",async()=>await Guard(async()=>{var f=new EditWindow("rules",rules,[],rules){Owner=this};if(f.ShowDialog()==true){await Api("rules",System.Net.Http.HttpMethod.Put,f.Result);rules=(await Api("rules")).AsObject();}})));
             links.Children.Add(NavButton("backup","Sao lưu dữ liệu",async()=>await Guard(Backup)));
+            if(offlineMode)links.Children.Add(NavButton("restore","Khôi phục sao lưu",async()=>await Guard(RestoreOfflineBackup)));
             if(googleMode)links.Children.Add(NavButton("migration","Chuyển dữ liệu từ 2.2",async()=>await Guard(MigrateToGoogle)));
         }
         var content=new DockPanel();Grid.SetColumn(content,1);root.Children.Add(content);
@@ -80,7 +83,7 @@ public partial class MainWindow {
         DockPanel.SetDock(connectionStatus,Dock.Right);foot.Children.Add(connectionStatus);resultCount=Ui.Text("",11,"#62718A");foot.Children.Add(resultCount);
         main=new StackPanel();DockPanel.SetDock(main,Dock.Top);workspace.Children.Add(main);
         var titleRow=new DockPanel();main.Children.Add(titleRow);var quick=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Top};DockPanel.SetDock(quick,Dock.Right);titleRow.Children.Add(quick);
-        var refresh=Button("↻  Làm mới",async()=>await Guard(async()=>{if(googleMode)google?.ClearBrowseCache();await Load(kind);}));refresh.Margin=new Thickness(0,3,8,0);quick.Children.Add(refresh);addButton=Button("+  Thêm nhân viên",async()=>await Guard(async()=>{if(kind=="dashboard")await Load("employees");await Edit(null);}),true);addButton.Margin=new Thickness(0,3,0,0);quick.Children.Add(addButton);
+        var refresh=Button("↻  Làm mới",async()=>await Guard(async()=>{if(googleMode)google?.ClearBrowseCache();await Load(kind);}));refresh.Margin=new Thickness(0,3,8,0);refresh.ToolTip="Làm mới dữ liệu (F5 hoặc Ctrl+R)";quick.Children.Add(refresh);addButton=Button("+  Thêm nhân viên",async()=>await Guard(async()=>{if(kind=="dashboard")await Load("employees");await Edit(null);}),true);addButton.Margin=new Thickness(0,3,0,0);addButton.ToolTip="Thêm mới (Ctrl+N)";quick.Children.Add(addButton);
         distributionButton=Button("Phân bổ phòng ban",()=>{showDistribution=!showDistribution;UpdateAnalyticsVisibility();});distributionButton.Margin=new Thickness(0,3,8,0);quick.Children.Insert(0,distributionButton);
         var headings=new StackPanel();titleRow.Children.Add(headings);heading=Ui.Text("",27,"#18243D",true);headings.Children.Add(heading);summary=Ui.Text("",12,"#62718A");summary.Margin=new Thickness(0,6,0,22);headings.Children.Add(summary);
         cards=new UniformGrid{Columns=3,Margin=new Thickness(0,0,-10,13)};main.Children.Add(cards);
@@ -97,7 +100,15 @@ public partial class MainWindow {
         contractColumns=new CheckBox{Content="Cột hợp đồng",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,0,0)};
         contractColumns.Checked+=(_,_)=>ApplyFilter();contractColumns.Unchecked+=(_,_)=>ApplyFilter();DockPanel.SetDock(contractColumns,Dock.Right);searchRow.Children.Add(contractColumns);
         departmentFilter=new ComboBox{Width=177,Margin=new Thickness(10,0,0,0),ToolTip="Lọc theo phòng ban"};DockPanel.SetDock(departmentFilter,Dock.Right);searchRow.Children.Add(departmentFilter);departmentFilter.SelectionChanged+=(_,_)=>ApplyFilter();filter=new ComboBox{Width=174,Margin=new Thickness(10,0,0,0),ToolTip="Lọc trạng thái hoặc nhóm nhắc việc"};DockPanel.SetDock(filter,Dock.Right);searchRow.Children.Add(filter);filter.SelectionChanged+=(_,_)=>ApplyFilter();
-        var searchBox=new Grid();searchRow.Children.Add(searchBox);search=new TextBox{Margin=new Thickness(0),Padding=new Thickness(36,9,12,9),ToolTip="Tìm theo mã, tên, phòng ban hoặc nội dung"};searchBox.Children.Add(search);var glass=Ui.Icon("\uE721",14);glass.HorizontalAlignment=HorizontalAlignment.Left;glass.Margin=new Thickness(13,0,0,0);glass.IsHitTestVisible=false;searchBox.Children.Add(glass);var placeholder=Ui.Text("Tìm nhân viên, mã hoặc nội dung…",12,"#62718A");placeholder.Margin=new Thickness(36,0,0,0);placeholder.IsHitTestVisible=false;searchBox.Children.Add(placeholder);search.TextChanged+=(_,_)=>{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;ApplyFilter();};
+        var searchBox=new Grid();searchRow.Children.Add(searchBox);search=new TextBox{Margin=new Thickness(0),Padding=new Thickness(36,9,12,9),ToolTip="Tìm theo mã, tên, phòng ban hoặc nội dung (Ctrl+K)"};searchBox.Children.Add(search);var glass=Ui.Icon("\uE721",14);glass.HorizontalAlignment=HorizontalAlignment.Left;glass.Margin=new Thickness(13,0,0,0);glass.IsHitTestVisible=false;searchBox.Children.Add(glass);var placeholder=Ui.Text("Tìm nhân viên, mã hoặc nội dung… (Ctrl+K)",12,"#62718A");placeholder.Margin=new Thickness(36,0,0,0);placeholder.IsHitTestVisible=false;searchBox.Children.Add(placeholder);
+        searchDebounce=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
+        searchDebounce.Tick+=(_,_)=>{searchDebounce.Stop();ApplyFilter();};
+        search.TextChanged+=(_,_)=>{
+            placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+            if(renderingPage){searchDebounce.Stop();return;}
+            if(search.IsKeyboardFocused){searchDebounce.Stop();searchDebounce.Start();}
+            else{searchDebounce.Stop();ApplyFilter();}
+        };
         message=Ui.Text("",11,"#62718A");message.Margin=new Thickness(18,10,18,12);DockPanel.SetDock(message,Dock.Bottom);listPanel.Children.Add(message);
         var gridHost=new Grid();listPanel.Children.Add(gridHost);table=new DataGrid();renderedColumnKey="";
         var tableHost=BuildEmployeeSplit(gridHost);
@@ -117,7 +128,7 @@ public partial class MainWindow {
         return null;
     }
     Button NavButton(string key,string label,Action action){
-        var glyph=key switch{"dashboard"=>"\uE80F","employees"=>"\uE716","contracts"=>"\uE8A5","statuses"=>"\uE8AB","discipline"=>"\uE7BA","salary"=>"\uE8D4","files"=>"\uE8B7","approvals"=>"\uE73E","tasks"=>"\uE9D5","organization"=>"\uE8D4","users"=>"\uE77B","audit"=>"\uE81C","rules"=>"\uE713",_=>"\uE74E"};
+        var glyph=key switch{"dashboard"=>"\uE80F","employees"=>"\uE716","contracts"=>"\uE8A5","statuses"=>"\uE8AB","discipline"=>"\uE7BA","salary"=>"\uE8D4","files"=>"\uE8B7","approvals"=>"\uE73E","tasks"=>"\uE9D5","organization"=>"\uE8D4","users"=>"\uE77B","audit"=>"\uE81C","rules"=>"\uE713","restore"=>"\uE777",_=>"\uE74E"};
         var title=key switch{"dashboard"=>"Tổng quan","employees"=>"Nhân viên","statuses"=>"Công tác","contracts"=>"Hợp đồng","discipline"=>"Kỷ luật","approvals"=>"Phê duyệt","organization"=>"Tổ chức",_=>label};
         var row=new StackPanel{Orientation=Orientation.Horizontal};var icon=Ui.Icon(glyph,15,Ui.RailMuted);icon.Margin=new Thickness(0,0,9,0);row.Children.Add(icon);row.Children.Add(Ui.Text(title,12,Ui.RailText));
         var button=Button("",action);button.Content=row;button.Tag=key;button.Margin=new Thickness(0,0,0,2);button.Padding=new Thickness(9,6,9,6);button.MinHeight=32;button.HorizontalContentAlignment=HorizontalAlignment.Left;button.BorderThickness=new Thickness(0);button.Background=Brushes.Transparent;AutomationProperties.SetName(button,title);return button;

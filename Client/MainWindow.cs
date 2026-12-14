@@ -20,7 +20,25 @@ public partial class MainWindow:Window {
     List<JsonObject> rows=[],employees=[];DataGrid table=new();TextBox search=new();ComboBox filter=new();TextBlock summary=new(),heading=new(),message=new();DockPanel workspace=new();StackPanel main=new();
     public MainWindow(){Style=(Style)Application.Current.FindResource(typeof(Window));Width=1320;Height=850;MinWidth=Math.Min(1000,SystemParameters.WorkArea.Width);MinHeight=Math.Min(550,SystemParameters.WorkArea.Height);MaxHeight=SystemParameters.WorkArea.Height;MaxWidth=SystemParameters.WorkArea.Width;WindowStartupLocation=WindowStartupLocation.CenterScreen;
         ReadConfiguration();SizeChanged+=(_,_)=>UpdateAnalyticsVisibility();InitializeGoogle();ShowLogin();
-        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.K&&Keyboard.Modifiers==ModifierKeys.Control&&search.IsVisible){search.Focus();search.SelectAll();e.Handled=true;}};
+        PreviewKeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control && search.IsVisible)
+            {
+                search.Focus();
+                search.SelectAll();
+                e.Handled = true;
+            }
+            else if (IsEnabled && role.Length > 0 && ((e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control) || (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None)))
+            {
+                e.Handled = true;
+                await Guard(async () => { if (googleMode) google?.ClearBrowseCache(); await Load(kind); });
+            }
+            else if (IsEnabled && role.Length > 0 && e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control && addButton.Visibility == Visibility.Visible)
+            {
+                e.Handled = true;
+                await Guard(async () => { if (kind == "dashboard") await Load("employees"); await Edit(null); });
+            }
+        };
 #if DEBUG
         if(Environment.GetEnvironmentVariable("BAOLAI_UI_TEST_TOKEN") is string testToken)Loaded+=async(_,_)=>{try{await RunUiPreview(testToken);}catch(Exception ex){File.WriteAllText((Environment.GetEnvironmentVariable("BAOLAI_UI_SNAPSHOT")??Path.Combine(AppContext.BaseDirectory,"preview"))+".error",ex.ToString());Close();}};
 #endif
@@ -173,8 +191,58 @@ public partial class MainWindow:Window {
         }
         if(kind=="audit"){if(row!=null)MessageBox.Show(row.ToJsonString(new(){WriteIndented=true}),"Nhật ký");return;}
         if(role=="viewer"&&row==null)throw new Exception("Tài khoản chỉ xem không thể thêm dữ liệu.");var original=row==null?new JsonObject():kind=="users"?(JsonObject)row.DeepClone():(await Api("record/"+row["id"])).AsObject();original.Remove("employeeName");if(row==null&&kind=="employees")original["status"]="Đang làm";if(row==null&&kind=="users"){original["active"]="1";original["role"]="viewer";}if(kind=="users"&&googleMode){await EditGoogleUser(original);return;}var organization=(await Api("organization")).AsObject();var dialog=new EditWindow(kind,original,employees,rules,role=="viewer",async body=>{await Api(kind=="users"?"users":"records/"+kind,HttpMethod.Post,body);},organization){Owner=this};if(dialog.ShowDialog()==true)await Load(kind);}
-    async Task Export(){if(role=="viewer")throw new Exception("Tài khoản chỉ xem chưa có quyền xuất Excel.");var file=new SaveFileDialog{Filter="Excel|*.xlsx",FileName=Schema.Names[kind]+".xlsx"};if(file.ShowDialog()!=true)return;var data=table.ItemsSource is DataView view?view.Cast<DataRowView>().Select(r=>rows[(int)r["_index"]]).ToList():rows;var columns=Schema.Get(kind).Where(f=>f.Type!="password").ToArray();if(columns.Length==0)columns=Schema.Columns(kind);if(kind is not("employees" or "users" or "audit"))columns=[new("employeeName","Nhân viên"),..columns.Where(f=>f.Key is not("employeeId" or "employeeName"))];Excel.Write(file.FileName,columns,data);await Task.CompletedTask;MessageBox.Show($"Đã xuất {data.Count} dòng.");}
-    async Task Backup(){var file=new SaveFileDialog{Filter="Bản sao lưu|*.zip",FileName="BaoLai-backup-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".zip"};if(file.ShowDialog()!=true)return;if(googleMode&&google!=null){await GoogleBackup(file.FileName);MessageBox.Show("Đã sao lưu dữ liệu Google và tài liệu Drive.");return;}using var res=await DataHttp.GetAsync(DataAddress+"/api/backup");if(!res.IsSuccessStatusCode)throw new Exception(await res.Content.ReadAsStringAsync());await File.WriteAllBytesAsync(file.FileName,await res.Content.ReadAsByteArrayAsync());MessageBox.Show("Đã lưu bản sao gồm dữ liệu và tài liệu. Giữ bản sao ở nơi có quyền truy cập hạn chế.");}
+    async Task Export()
+    {
+        if (role == "viewer") throw new Exception("Tài khoản chỉ xem chưa có quyền xuất Excel.");
+        var file = new SaveFileDialog { Filter = "Excel|*.xlsx", FileName = Schema.Names[kind] + ".xlsx" };
+        if (file.ShowDialog() != true) return;
+        var data = table.ItemsSource is DataView view ? view.Cast<DataRowView>().Select(r => rows[(int)r["_index"]]).ToList() : rows.ToList();
+        var columns = Schema.Get(kind).Where(f => f.Type != "password").ToArray();
+        if (columns.Length == 0) columns = Schema.Columns(kind);
+        if (kind is not ("employees" or "users" or "audit")) columns = [new("employeeName", "Nhân viên"), .. columns.Where(f => f.Key is not ("employeeId" or "employeeName"))];
+        await Task.Run(() => Excel.Write(file.FileName, columns, data));
+        MessageBox.Show($"Đã xuất {data.Count:N0} dòng.", preferences.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+    async Task Backup()
+    {
+        var file = new SaveFileDialog { Filter = "Bản sao lưu|*.zip", FileName = "BaoLai-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".zip" };
+        if (file.ShowDialog() != true) return;
+        if (googleMode && google != null) { await GoogleBackup(file.FileName); MessageBox.Show("Đã sao lưu dữ liệu Google và tài liệu Drive."); return; }
+        using var res = await DataHttp.GetAsync(DataAddress + "/api/backup");
+        if (!res.IsSuccessStatusCode) throw new Exception(await res.Content.ReadAsStringAsync());
+        await File.WriteAllBytesAsync(file.FileName, await res.Content.ReadAsByteArrayAsync());
+        MessageBox.Show("Đã lưu bản sao gồm dữ liệu và tài liệu. Giữ bản sao ở nơi có quyền truy cập hạn chế.");
+    }
+    async Task RestoreOfflineBackup()
+    {
+        if (!offlineMode || role != "admin") throw new Exception("Chỉ quản trị viên ở chế độ ngoại tuyến mới khôi phục bản sao cục bộ.");
+        var picker = new OpenFileDialog { Filter = "Bản sao lưu Bảo Lai HR|*.zip", CheckFileExists = true };
+        if (picker.ShowDialog(this) != true) return;
+        var confirm = MessageBox.Show(this,
+            "Khôi phục sẽ thay thế toàn bộ dữ liệu và tài liệu ngoại tuyến hiện tại bằng bản sao đã chọn.\n\nHệ thống sẽ tự động tạo bản sao dự phòng trước khi khôi phục, sau đó đưa bạn về màn hình đăng nhập. Tiếp tục?",
+            "Khôi phục sao lưu", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        using var multi = new MultipartFormDataContent();
+        await using var stream = File.OpenRead(picker.FileName);
+        multi.Add(new StreamContent(stream), "file", Path.GetFileName(picker.FileName));
+        using var response = await DataHttp.PostAsync(DataAddress + "/api/restore", multi);
+        var text = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            string error;
+            try { error = JsonNode.Parse(text)?["error"]?.ToString() ?? text; } catch { error = text; }
+            throw new Exception(string.IsNullOrWhiteSpace(error) ? "Không khôi phục được bản sao lưu." : error);
+        }
+
+        var result = JsonNode.Parse(text)?.AsObject();
+        var count = result?["restored"]?.ToString() ?? "0";
+        var recovery = result?["recovery"]?.ToString() ?? "";
+        MessageBox.Show(this,
+            $"Đã khôi phục {count} bản ghi thành công.\nBản sao dự phòng trước khi khôi phục: {recovery}\n\nVui lòng đăng nhập lại.",
+            "Khôi phục hoàn tất", MessageBoxButton.OK, MessageBoxImage.Information);
+        ShowLogin();
+    }
     async Task Download(){if(kind!="files"||Selected()==null)throw new Exception("Mở mục Tài liệu và chọn một dòng.");var row=Selected()!;var file=new SaveFileDialog{FileName=row["name"]!.ToString()};if(file.ShowDialog()!=true)return;await File.WriteAllBytesAsync(file.FileName,await FileBytes(row["id"]!.ToString()));}
     async Task Import(){
         if(kind!="employees"||role is not("admin" or "hr"))throw new Exception("Chỉ quản trị và nhân sự có quyền nhập hồ sơ.");

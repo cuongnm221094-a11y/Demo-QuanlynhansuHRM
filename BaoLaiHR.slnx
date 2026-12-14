@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="Server/Server.csproj" />
+  <Project Path="Client/Client.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/ServerTests/ServerTests.csproj" />
+    <Project Path="tests/GoogleClient/GoogleClient.csproj" />
+    <Project Path="tests/GoogleSync/GoogleSync.csproj" />
+  </Folder>
+</Solution>
