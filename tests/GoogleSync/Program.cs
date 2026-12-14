@@ -278,13 +278,16 @@ internal static class Program {
 
         // Candidate -> Offer Letter + 1-click conversion into Employee with offerSalary
         var cand=(await Api("records/candidates",HttpMethod.Post,new JsonObject{
-            ["fullName"]="Lê Ứng Viên WPF",["department"]="Vận hành",["position"]="Chuyên viên",["appliedDate"]=today,["stage"]="Đề nghị nhận việc",["offerSalary"]="16000000"
+            ["fullName"]="Lê Ứng Viên WPF",["department"]="Vận hành",["appliedDate"]=today,["stage"]="Đề nghị nhận việc",["offerSalary"]="16000000"
         })).AsObject();
         var conv=(await Api("candidates/"+cand["id"]+"/convert",HttpMethod.Post,new JsonObject{
             ["code"]="LOCAL-NEW",["joinDate"]=today,["status"]="Thử việc"
         })).AsObject();
         Check(conv["candidate"]!["stage"]!.ToString()=="Đã nhận việc"&&conv["employee"]!["code"]!.ToString()=="LOCAL-NEW",
             "candidate converts into an offline employee record");
+        var convDos=(await Api("employees/"+conv["employee"]!["id"]+"/dossier")).AsObject();
+        Check(convDos["salary"]!.AsArray().Count==1&&convDos["salary"]![0]!["currentSalary"]!.ToString()=="16000000",
+            "candidate conversion with offerSalary creates initial salary record");
 
         // 2. Real WPF AttendanceWindow + Excel attendance round-trip
         var staff=(await Api("records/employees")).AsArray().OfType<JsonObject>().ToList();
