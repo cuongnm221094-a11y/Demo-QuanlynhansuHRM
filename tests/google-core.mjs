@@ -21,7 +21,7 @@ const ctx=vm.createContext({console,Utilities:{getUuid:()=>crypto.randomUUID(),f
   LockService:{getScriptLock:()=>({tryLock:()=>!locked,releaseLock:()=>{}})},
   ContentService:{MimeType:{JSON:'json'},createTextOutput:t=>({text:t,setMimeType(){return this;}})},
   DriveApp:{Access:{PRIVATE:'private'},Permission:{NONE:'none'},getFolderById:id=>{assert.equal(id,'test-folder');return{createFile:b=>{const fid=crypto.randomUUID();const f={getId:()=>fid,setSharing:()=>{},setTrashed:v=>f.trashed=v,isTrashed:()=>!!f.trashed,getBlob:()=>blob(b.getBytes()),getParents:()=>{let n=0;return{hasNext:()=>n===0,next:()=>{n++;return{getId:()=>id};}};}};files.set(fid,f);return f;}};},getFileById:id=>{if(!files.has(id))throw Error('No file');return files.get(id);}},
-  Sheets:{Spreadsheets:{Values:{batchGet:(id,{ranges})=>({valueRanges:ranges.map(r=>({values:copy(grids[r.slice(1,r.lastIndexOf("'"))]||[])}))})},batchUpdate:({requests},id)=>{batches++;if(commitMode==='before'){commitMode='';throw Error('Network before commit');}const next=copy(grids);for(const req of requests){if(!req.updateCells)continue;const u=req.updateCells;const kind=Object.keys(JSON.parse(props.SHEET_IDS)).find(k=>JSON.parse(props.SHEET_IDS)[k]===u.range.sheetId);const title=ctx.CLOUD_TABLES[kind];next[title]=u.rows.map(row=>row.values.map(c=>{const v=c.userEnteredValue;return v.stringValue??v.numberValue??v.boolValue??'';}));}grids=next;if(commitMode==='after'){commitMode='';throw Error('Response lost after commit');}return{};}}}
+  Sheets:{Spreadsheets:{Values:{batchGet:(id,{ranges})=>({valueRanges:ranges.map(r=>({values:copy(grids[r.slice(1,r.lastIndexOf("'"))]||[])}))})},batchUpdate:({requests},id)=>{batches++;if(commitMode==='before'){commitMode='';throw Error('Network before commit');}const next=copy(grids);const idToTitle=Object.create(null);const currentMap=JSON.parse(props.SHEET_IDS||'{}');Object.keys(currentMap).forEach(k=>idToTitle[currentMap[k]]=ctx.CLOUD_TABLES[k]);for(const req of requests){if(req.addSheet){const p=req.addSheet.properties;idToTitle[p.sheetId]=p.title;next[p.title]=next[p.title]||[];continue;}if(!req.updateCells)continue;const u=req.updateCells;const title=idToTitle[u.range.sheetId];if(!title)throw Error('Unknown sheetId '+u.range.sheetId);next[title]=u.rows.map(row=>row.values.map(c=>{const v=c.userEnteredValue;return v.stringValue??v.numberValue??v.boolValue??'';}));}grids=next;if(commitMode==='after'){commitMode='';throw Error('Response lost after commit');}return{};}}}
 });
 try {for(const name of ['Forge.gs','Store.gs','Domain.gs','Workspace.gs','Operations.gs','Approvals.gs','Code.gs'])vm.runInContext(fs.readFileSync(new URL('../Google/'+name,import.meta.url),'utf8'),ctx,{filename:name});}catch(e){console.error('Load failed: '+e.message);process.exit(1);}
 const map={};Object.keys(ctx.CLOUD_TABLES).forEach((k,i)=>map[k]=i+1);props.SHEET_IDS=JSON.stringify(map);
@@ -40,11 +40,14 @@ const forged=tokens.admin.split('.');forged[1]=Buffer.from(JSON.stringify({sub:'
 bad(request(token({...admin,googleSub:'outsider',email:'outside@gmail.com'}),'sync'),403);
 eq(ok(request('admin','login','POST')).id,admin.id);eq(ok(request('hr','sync')).revision,ctx.cloudRows(grids[ctx.CLOUD_TABLES.meta])[0].value);yes(jwksCalls===1);
 bad(request('viewer','users'),403);bad(request('viewer','records/files'),403);
+for(const restricted of ['dependents','leaves','assets','insurance','training','reviews','payroll','candidates'])bad(request('viewer','records/'+restricted),403);
 const body={code:'A001',name:'Nhân viên mẫu',status:'Đang làm',notes:'=IMPORTRANGE("bad", "A1")'};
 const createId=crypto.randomUUID();const first=ok(request('admin','records/employees','POST',body,createId));eq(first.notes,body.notes);eq(ok(request('admin','records/employees','POST',body,createId)).id,first.id);eq(ok(request('admin','records/employees')).length,1);
 bad(request('admin','records/employees','POST',{...body,name:'Khác'},createId),409);
 const edit={...first,name:'Đã cập nhật'};ok(request('hr','records/employees','POST',edit));bad(request('admin','records/employees','POST',{...first,name:'Ghi đè'}),409);
 bad(request('viewer','records/employees','POST',body),403);bad(request('hr','records/salary','POST',{employeeId:first.id,effectiveDate:'2026-12-02'}),403);
+bad(request('hr','records/leaves','POST',{employeeId:first.id,leaveType:'Phép năm',startDate:'2026-12-02',endDate:'2026-12-02'}),403);
+bad(request('hr','records/payroll','POST',{employeeId:first.id,period:'2026-12'}),403);
 const before=ok(request('admin','sync')).revision;commitMode='before';const failId=crypto.randomUUID();bad(request('admin','records/employees','POST',{...body,code:'A002'},failId),500);eq(ok(request('admin','sync')).revision,before);eq(ok(request('admin','records/employees')).length,1);ok(request('admin','records/employees','POST',{...body,code:'A002'},failId));
 commitMode='after';const lostId=crypto.randomUUID();bad(request('admin','records/employees','POST',{...body,code:'A003'},lostId),500);const recovered=ok(request('admin','records/employees','POST',{...body,code:'A003'},lostId));yes(recovered.id);eq(ok(request('admin','records/employees')).length,3);
 locked=true;bad(request('admin','records/employees','POST',{...body,code:'BLOCK'}),429);locked=false;eq(ok(request('admin','records/employees')).length,3);
@@ -60,6 +63,17 @@ bad(request('admin','users','POST',{...admin,username:'replacement@gmail.com',em
 ok(request('admin','users','POST',{...hr,active:'0'}));bad(request('hr','sync'),403);
 const db=new ctx.CloudStore();const encoded=ctx.cloudRows([['id','text','nested'],['x',ctx.cloudCell('__JSON__literal').userEnteredValue.stringValue,ctx.cloudCell({a:1}).userEnteredValue.stringValue]]);eq(encoded[0].text,'__JSON__literal');eq(encoded[0].nested,{a:1});
 assert.throws(()=>ctx.cloudRows([['id','id'],['x','y']]));checks++;
+// Backward compatibility: legacy v3.6 spreadsheet missing optional v4.0 tabs reads cleanly and auto-creates tabs on first write.
+const legacySheetMap=JSON.parse(props.SHEET_IDS);
+for(const opt of ctx.CLOUD_OPTIONAL_KINDS){delete legacySheetMap[opt];delete grids[ctx.CLOUD_TABLES[opt]];}
+props.SHEET_IDS=JSON.stringify(legacySheetMap);
+eq(ok(request('admin','records/candidates')).length,0);
+const savedCand=ok(request('admin','records/candidates','POST',{fullName:'Ứng viên nâng cấp',appliedDate:'2026-12-02',stage:'Mới ứng tuyển'}));
+yes(savedCand.id);
+yes(JSON.parse(props.SHEET_IDS).candidates!==undefined);
+eq(ok(request('admin','records/candidates')).length,1);
+// Restore full map before migration test
+Object.keys(ctx.CLOUD_TABLES).forEach((k,i)=>map[k]=i+1);props.SHEET_IDS=JSON.stringify(map);
 // Migrate an old ZIP snapshot with attached documents and stable user IDs.
 Object.keys(map).forEach(k=>rawTable(k,[]));rawTable('users',[admin]);rawTable('meta',[{id:'revision',value:'0'}]);
 const oldAdmin=crypto.randomUUID(),oldEmp=crypto.randomUUID(),oldFile=crypto.randomUUID(),migrationBatch=crypto.randomUUID();

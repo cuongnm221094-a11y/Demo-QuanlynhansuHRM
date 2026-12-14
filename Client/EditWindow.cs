@@ -126,7 +126,16 @@ public class EditWindow : Window
                         ToolTip = "Ưu tiên chọn từ danh mục cơ cấu tổ chức. Giữ nguyên tên cũ nếu hồ sơ chưa được chuẩn hóa." };
                 }
                 else if (f.Type == "select") control = new ComboBox { ItemsSource = f.Options, SelectedItem = value };
-                else if (f.Type == "employee") control = new ComboBox { ItemsSource = employees.Select(e => new Choice(e["id"]!.ToString(), e["code"] + " — " + e["name"])).ToList(), DisplayMemberPath = "Label", SelectedValuePath = "Id", SelectedValue = value, IsTextSearchEnabled = true };
+                else if (f.Type is "employee" or "employeeOptional")
+                {
+                    var selfId = S(source, "id");
+                    var empChoices = new List<Choice>();
+                    if (f.Type == "employeeOptional") empChoices.Add(new Choice("", "— Không chọn —"));
+                    empChoices.AddRange(employees
+                        .Where(e => f.Type == "employee" || S(e, "id") != selfId)
+                        .Select(e => new Choice(e["id"]!.ToString(), e["code"] + " — " + e["name"])));
+                    control = new ComboBox { ItemsSource = empChoices, DisplayMemberPath = "Label", SelectedValuePath = "Id", SelectedValue = value, IsTextSearchEnabled = true };
+                }
                 else if (f.Type == "password") control = new PasswordBox();
                 else control = new TextBox { Text = value, AcceptsReturn = f.Type == "memo", TextWrapping = f.Type == "memo" ? TextWrapping.Wrap : TextWrapping.NoWrap, VerticalContentAlignment = f.Type == "memo" ? VerticalAlignment.Top : VerticalAlignment.Center };
                 control.Margin = new Thickness(0); control.MinHeight = f.Type == "memo" ? 82 : 38;
@@ -142,6 +151,8 @@ public class EditWindow : Window
                 || (kind is "contracts" or "contractFlow" && group.Key is "Thông tin hợp đồng" or "Thời hạn & hiệu lực")
                 || (kind is "transferFlow" && group.Key == "Thông tin thay đổi công tác")
                 || (kind is "leaveFlow" && group.Key == "Quyết định nghỉ việc")
+                || (kind is "leaves" or "leaveRequestFlow" && group.Key == "Thời gian & loại nghỉ phép")
+                || (kind == "assets" && group.Key == "Thông tin tài sản")
                 || (kind is "discipline" or "disciplineFlow" && group.Key == "Quyết định & xử lý")
                 || (kind is "salary" or "salaryFlow" or "transferFlow" or "contractFlow" && group.Key == "Thu nhập & phụ cấp")))
             {
@@ -178,6 +189,21 @@ public class EditWindow : Window
                     var suffix = Random.Shared.Next(100, 999);
                     var prefix = kind == "leaveFlow" ? "QDNV" : kind is "discipline" or "disciplineFlow" ? (Value("recordType") == "Khen thưởng" ? "QDKT" : "QDKL") : "QDCT";
                     Set("number", $"{prefix}-{stamp}-{suffix}");
+                });
+                else if (group.Key == "Thời gian & loại nghỉ phép") AddSuggestion("Tính số ngày làm việc (trừ Chủ nhật)", () =>
+                {
+                    var start = ((DatePicker)controls["startDate"]).SelectedDate ?? throw new Exception("Chọn ngày bắt đầu nghỉ.");
+                    var end = ((DatePicker)controls["endDate"]).SelectedDate ?? throw new Exception("Chọn ngày kết thúc nghỉ.");
+                    if (end < start) throw new Exception("Ngày kết thúc phải từ ngày bắt đầu trở đi.");
+                    var count = 0;
+                    for (var d = start.Date; d <= end.Date; d = d.AddDays(1)) if (d.DayOfWeek != DayOfWeek.Sunday) count++;
+                    Set("days", Math.Max(1, count).ToString(CultureInfo.InvariantCulture));
+                    if (controls.GetValueOrDefault("paid") is ComboBox paidCombo)
+                        paidCombo.SelectedItem = Value("leaveType") == "Nghỉ không lương" ? "Không" : "Có";
+                });
+                else if (group.Key == "Thông tin tài sản") AddSuggestion("Sinh mã tài sản tự động", () =>
+                {
+                    Set("assetCode", $"TS-{DateTime.Now:yyyyMM}-{Random.Shared.Next(100, 999)}");
                 });
                 else if (kind == "employees") AddSuggestion("Tính ngày hết thử việc", () =>
                 {
@@ -231,15 +257,22 @@ public class EditWindow : Window
     static string FormTitle(string kind) => kind switch
     {
         "personal" => "Thông tin cá nhân", "contractFlow" => "Hợp đồng & liên kết hồ sơ", "transferFlow" => "Thay đổi công tác", "leaveFlow" => "Ghi nhận nghỉ việc",
-        "salaryFlow" => "Điều chỉnh lương", "disciplineFlow" => "Khen thưởng & Kỷ luật", "rules" => "Quy tắc tính", "password" => "Đổi mật khẩu", "upload" => "Liên kết tài liệu",
+        "leaveRequestFlow" => "Đơn đăng ký nghỉ phép", "salaryFlow" => "Điều chỉnh lương", "disciplineFlow" => "Khen thưởng & Kỷ luật", "rules" => "Quy tắc tính", "password" => "Đổi mật khẩu", "upload" => "Liên kết tài liệu",
         _ => Schema.Names.GetValueOrDefault(kind, "Chi tiết")
     };
     static string FormDescription(string kind) => kind switch
     {
         "contractFlow" => "Quản lý hợp đồng và chọn đồng bộ quá trình công tác, lịch sử lương của nhân viên.",
         "transferFlow" => "Ghi nhận thay đổi công tác theo ngày hiệu lực và điều chỉnh lương nếu cần.",
-        "leaveFlow" => "Ghi nhận quyết định nghỉ việc và lựa chọn xử lý các hợp đồng liên quan.",
+        "leaveFlow" => "Ghi nhận quyết định nghỉ việc, đối chiếu tài sản/đào tạo và chốt hợp đồng liên quan.",
+        "leaveRequestFlow" or "leaves" => "Ghi nhận đơn nghỉ phép; Phép năm tự động kiểm tra quỹ phép theo thâm niên và đồng bộ sang Bảng lương tháng.",
         "salary" or "salaryFlow" => "Lưu mức thu nhập theo ngày hiệu lực. Các khoản tiền sử dụng đơn vị VNĐ.",
+        "dependents" => "Khai báo thân nhân, liên hệ khẩn cấp và người phụ thuộc giảm trừ gia cảnh (tự đồng bộ tính thuế TNCN).",
+        "assets" => "Quản lý thiết bị, công cụ cấp phát cho nhân sự; tự động đối chiếu khi bàn giao nghỉ việc.",
+        "insurance" => "Theo dõi quá trình báo tăng, báo giảm, điều chỉnh mức đóng và chế độ BHXH / BHYT / BHTN.",
+        "training" => "Quản lý khóa đào tạo, chứng chỉ hành nghề, ngày hết hạn và cam kết làm việc sau đào tạo.",
+        "reviews" => "Ghi nhận đánh giá thử việc, tái ký hợp đồng và đánh giá định kỳ theo năng lực / KPI.",
+        "candidates" => "Quản lý hồ sơ ứng viên tuyển dụng; có thể chuyển trực tiếp thành hồ sơ nhân viên khi nhận việc.",
         "rules" => "Thiết lập các giá trị dùng khi gợi ý thử việc, hợp đồng và thu nhập.",
         "password" => "Cập nhật mật khẩu để bảo vệ tài khoản của bạn.",
         "employees" or "personal" => "Hoàn thiện thông tin theo từng nhóm để hồ sơ dễ tra cứu và quản lý.",
@@ -251,8 +284,8 @@ public class EditWindow : Window
         if (kind is "employees" or "personal") return key switch
         {
             "code" or "name" or "gender" or "birthDate" or "maritalStatus" or "children" or "ethnicity" or "religion" or "nationality" => "Thông tin cá nhân",
-            "department" or "position" or "level" or "jobType" or "source" or "joinDate" or "status" => "Thông tin công việc",
-            "idNumber" or "idDate" or "taxCode" => "Giấy tờ & mã số thuế",
+            "department" or "position" or "managerId" or "level" or "jobType" or "source" or "joinDate" or "status" => "Thông tin công việc",
+            "idNumber" or "idDate" or "idExpiryDate" or "taxCode" or "socialInsuranceNo" or "healthInsurancePlace" => "Giấy tờ, thuế & bảo hiểm",
             "education" or "school" or "major" or "graduationYear" or "classification" => "Trình độ học vấn",
             "workEmail" or "personalEmail" or "phone" or "address" => "Thông tin liên hệ",
             "bankAccount" or "bank" => "Tài khoản ngân hàng", "probationStart" or "probationEnd" => "Thử việc", _ => "Ghi chú"
@@ -272,6 +305,13 @@ public class EditWindow : Window
         return kind switch
         {
             "discipline" or "disciplineFlow" => key is "recordType" or "title" or "eventDate" ? "Thông tin khen thưởng / vụ việc" : "Quyết định & xử lý",
+            "leaves" or "leaveRequestFlow" => key is "leaveType" or "startDate" or "endDate" or "days" or "paid" or "status" ? "Thời gian & loại nghỉ phép" : "Lý do & ghi chú",
+            "dependents" => key is "isTaxDependent" or "deductionStart" or "deductionEnd" or "taxCode" ? "Giảm trừ gia cảnh (Thuế TNCN)" : "Thông tin thân nhân & liên hệ",
+            "assets" => key is "assetCode" or "assetName" or "category" or "serialNumber" or "value" ? "Thông tin tài sản" : "Bàn giao & thu hồi",
+            "insurance" => key is "eventType" or "effectiveDate" or "insuranceSalary" or "status" ? "Nghiệp vụ BHXH" : "Thông tin sổ BHXH & BHYT",
+            "training" => key is "courseName" or "recordType" or "provider" or "certificateNo" or "result" ? "Thông tin khóa học / chứng chỉ" : "Thời hạn, chi phí & cam kết",
+            "reviews" => key is "reviewType" or "period" or "reviewDate" or "reviewer" or "score" or "rating" or "recommendation" ? "Kết quả đánh giá" : "Nhận xét chi tiết",
+            "candidates" => key is "department" or "position" or "source" or "appliedDate" or "expectedSalary" or "interviewDate" or "interviewer" or "stage" ? "Thông tin ứng tuyển & phỏng vấn" : "Hồ sơ ứng viên",
             "leaveFlow" => "Quyết định nghỉ việc", "statuses" => "Tình trạng & công tác", "users" => "Thông tin tài khoản",
             "password" => "Thông tin bảo mật", "rules" => "Cấu hình tính toán", _ => "Thông tin chi tiết"
         };

@@ -18,9 +18,9 @@ public partial class MainWindow
     static int ReminderPriority(JsonObject row) => row["category"]?.ToString() switch
     {
         "Công việc quá hạn" => 0,
-        "Sắp hết hạn" => 1,
-        "Đề xuất chờ duyệt" => 2,
-        "Kết thúc thử việc" => 3,
+        "Sắp hết hạn" or "CCCD sắp hết hạn" or "Cần báo giảm BHXH" => 1,
+        "Đề xuất chờ duyệt" or "Đơn nghỉ phép chờ duyệt" or "Tài sản chưa thu hồi" => 2,
+        "Kết thúc thử việc" or "BHXH cần xử lý" or "Chứng chỉ sắp hết hạn" or "Phụ thuộc sắp hết hạn" => 3,
         _ => 4
     };
 
@@ -63,6 +63,9 @@ public partial class MainWindow
         var leftThisMonth = SafeInt(dashboard["leftThisMonth"]);
         var turnover = dashboard["turnoverRate"]?.ToString() ?? "0";
         var payrollRaw = role != "viewer" ? dashboard["totalPayroll"]?.ToString() ?? "" : "";
+        var activeCandidates = role != "viewer" ? SafeInt(dashboard["activeCandidatesCount"]) : 0;
+        var unreturnedAssets = role != "viewer" ? SafeInt(dashboard["unreturnedAssetsTotal"]) : 0;
+        var pendingLeaves = role != "viewer" ? SafeInt(dashboard["pendingLeaveCount"]) : 0;
 
         var strip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         void Pill(string label, string value, string ink = Ui.Ink, string bg = "#FFFFFF")
@@ -88,6 +91,9 @@ public partial class MainWindow
         Pill("Nghỉ tháng này", "-" + leftThisMonth.ToString("N0") + $" ({turnover}%)", leftThisMonth > 0 ? "#A23434" : "#506574", leftThisMonth > 0 ? "#FFF0F0" : "#FFFFFF");
         if (payrollRaw.Length > 0 && decimal.TryParse(payrollRaw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var payrollVal) && payrollVal > 0)
             Pill("Quỹ lương hiện hành", Ui.FormatValue("currentSalary", payrollRaw) + " đ", Ui.Accent, Ui.Mint);
+        if (activeCandidates > 0) Pill("Ứng viên", activeCandidates.ToString("N0"), "#2D539E", "#EEF3FF");
+        if (unreturnedAssets > 0) Pill("Tài sản đang giao", unreturnedAssets.ToString("N0"), "#506574");
+        if (pendingLeaves > 0) Pill("Nghỉ phép chờ duyệt", pendingLeaves.ToString("N0"), "#80501B", "#FFF2DC");
         host.Children.Add(strip);
 
         var grid = new Grid();
@@ -289,7 +295,7 @@ public partial class MainWindow
         if (pick.ShowDialog() != true) return;
         var id = pick.Result["employeeId"]?.ToString();
         if (string.IsNullOrEmpty(id)) throw new Exception("Chọn nhân viên.");
-        var operation = kind switch { "contracts" => "contract", "statuses" => "transfer", "salary" => "salary", "files" => "attachment", _ => "discipline" };
+        var operation = kind switch { "contracts" => "contract", "statuses" => "transfer", "salary" => "salary", "leaves" => "leaveRequest", "files" => "attachment", _ => "discipline" };
         await ShowProfile(id, kind, null, operation);
     }
 

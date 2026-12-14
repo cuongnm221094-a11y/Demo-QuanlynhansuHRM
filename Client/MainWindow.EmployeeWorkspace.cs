@@ -175,6 +175,8 @@ public partial class MainWindow {
         AddDetail("Ngày vào làm",Value("joinDate"));
         if(Value("tenure").Length>0)AddDetail("Thâm niên",Value("tenure"));
         if(status=="Thử việc")AddDetail("Hết thử việc",Value("probationEnd"));
+        if(role!="viewer"&&employee["profileCompleteness"]!=null)AddDetail("Hoàn thiện",Value("profileCompleteness")+"%");
+        if(role!="viewer"&&employee["annualLeaveQuota"]!=null)AddDetail("Phép năm",$"{Value("annualLeaveRemaining")} / {Value("annualLeaveQuota")} ngày");
 
         var related=new StackPanel();
         var relatedCard=Ui.Card(related,new Thickness(12,9,12,9));
@@ -190,6 +192,8 @@ public partial class MainWindow {
         if(role!="viewer"){
             AddLink("Kỷ luật","\uE7BA","discipline");
             AddLink("Tài liệu","\uE8B7","files");
+            AddLink("Nghỉ phép","\uE787","leaves");
+            AddLink("Tài sản","\uE7F8","assets");
         }
         if(number.Length>0){
             var contract=Ui.Text(expiry.Length>0?$"{number} · Hết hạn {expiry}":number,11,Ui.Muted);

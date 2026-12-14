@@ -19,7 +19,13 @@ public static class DossierExport
             [.. Schema.Employee, new("tenure", "Thâm niên"), new("currentContractNumber", "Hợp đồng hiện tại"), new("contractEndDate", "Hết hạn hợp đồng", "date"), new("currentSalary", "Tổng lương hiện tại", "money"), new("salaryEffectiveDate", "Hiệu lực lương", "date")],
             [employee]));
 
-        foreach (var (kind, name) in new[] { ("contracts", "Hợp đồng"), ("statuses", "Công tác"), ("salary", "Lịch sử lương"), ("discipline", "Khen thưởng Kỷ luật"), ("files", "Tài liệu"), ("timeline", "Dòng thời gian") })
+        foreach (var (kind, name) in new[]
+        {
+            ("contracts", "Hợp đồng"), ("statuses", "Công tác"), ("salary", "Lịch sử lương"),
+            ("discipline", "Khen thưởng Kỷ luật"), ("leaves", "Nghỉ phép"), ("dependents", "Người thân"),
+            ("insurance", "Bảo hiểm xã hội"), ("assets", "Tài sản"), ("training", "Đào tạo Chứng chỉ"),
+            ("reviews", "Đánh giá"), ("files", "Tài liệu"), ("timeline", "Dòng thời gian")
+        })
         {
             if (dossier[kind] is not JsonArray array) continue;
             var fields = kind == "timeline"
@@ -126,7 +132,7 @@ public static class DossierExport
         sb.AppendLine($"<div style=\"margin-top:8px\"><span class=\"badge\">{E(S(employee, "status"))}</span>{(tenure.Length > 0 ? $" <span class=\"sub\" style=\"margin-left:8px\">Thâm niên: <strong>{E(tenure)}</strong></span>" : "")}</div>");
         sb.AppendLine("</div><div><button class=\"print-btn\" onclick=\"window.print()\">In / Lưu PDF</button></div></div>");
 
-        var hiddenForViewer = new HashSet<string>(StringComparer.Ordinal) { "idNumber", "idDate", "taxCode", "bankAccount", "bank", "currentSalary", "baseSalary", "kpi", "allowance", "insuranceSalary" };
+        var hiddenForViewer = new HashSet<string>(StringComparer.Ordinal) { "idNumber", "idDate", "idExpiryDate", "taxCode", "socialInsuranceNo", "healthInsurancePlace", "bankAccount", "bank", "currentSalary", "baseSalary", "kpi", "allowance", "insuranceSalary" };
         foreach (var group in Schema.Employee.GroupBy(f => EditWindow.SectionFor("employees", f.Key)))
         {
             var visibleFields = group.Where(f => privileged || !hiddenForViewer.Contains(f.Key)).ToArray();
@@ -134,7 +140,7 @@ public static class DossierExport
             sb.AppendLine($"<h2>{E(group.Key)}</h2><div class=\"grid\">");
             foreach (var f in visibleFields)
             {
-                var raw = S(employee, f.Key);
+                var raw = f.Key == "managerId" ? S(employee, "managerName") : S(employee, f.Key);
                 var val = raw == "" ? "—" : Ui.FormatValue(f.Key, raw);
                 sb.AppendLine($"<div class=\"kv\"><span class=\"k\">{E(f.Label.TrimEnd(' ', '*'))}</span><span class=\"v\">{E(val)}</span></div>");
             }
@@ -166,6 +172,12 @@ public static class DossierExport
         {
             RenderTable("Lịch sử lương", "salary", [new("effectiveDate", "Ngày hiệu lực"), new("currentSalary", "Tổng lương"), new("baseSalary", "Lương cơ bản"), new("kpi", "KPI"), new("allowance", "Phụ cấp"), new("notes", "Ghi chú")]);
             RenderTable("Khen thưởng & Kỷ luật", "discipline", [new("eventDate", "Ngày"), new("recordType", "Loại"), new("title", "Nội dung"), new("measure", "Hình thức"), new("rewardAmount", "Mức thưởng/phạt"), new("number", "Số QĐ")]);
+            RenderTable("Người thân & Người phụ thuộc", "dependents", [new("fullName", "Họ tên"), new("relationship", "Quan hệ"), new("birthDate", "Ngày sinh"), new("isTaxDependent", "Giảm trừ TNCN"), new("deductionStart", "Từ ngày"), new("deductionEnd", "Đến ngày")]);
+            RenderTable("Nghỉ phép", "leaves", [new("leaveType", "Loại nghỉ"), new("startDate", "Từ ngày"), new("endDate", "Đến ngày"), new("days", "Số ngày"), new("status", "Trạng thái"), new("reason", "Lý do")]);
+            RenderTable("Bảo hiểm xã hội", "insurance", [new("effectiveDate", "Hiệu lực"), new("eventType", "Nghiệp vụ"), new("insuranceSalary", "Mức đóng"), new("status", "Trạng thái")]);
+            RenderTable("Tài sản cấp phát", "assets", [new("assetCode", "Mã TS"), new("assetName", "Tên tài sản"), new("assignedDate", "Ngày giao"), new("returnedDate", "Ngày trả"), new("status", "Trạng thái")]);
+            RenderTable("Đào tạo & Chứng chỉ", "training", [new("courseName", "Khóa học / Chứng chỉ"), new("recordType", "Phân loại"), new("startDate", "Ngày cấp"), new("expiryDate", "Hết hạn"), new("result", "Kết quả")]);
+            RenderTable("Đánh giá nhân sự", "reviews", [new("reviewDate", "Ngày ĐG"), new("reviewType", "Loại"), new("period", "Kỳ"), new("score", "Điểm"), new("rating", "Xếp loại"), new("recommendation", "Đề xuất")]);
         }
 
         sb.AppendLine($"<p class=\"sub\" style=\"margin-top:24px;text-align:right\">Xuất từ {E(appName)} lúc {DateTime.Now:dd/MM/yyyy HH:mm}</p>");
@@ -173,7 +185,7 @@ public static class DossierExport
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
     }
 
-    static void WriteSheets(string path, List<(string Name, Field[] Fields, List<JsonObject> Rows)> sheets)
+    internal static void WriteSheets(string path, List<(string Name, Field[] Fields, List<JsonObject> Rows)> sheets)
     {
         XNamespace n = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

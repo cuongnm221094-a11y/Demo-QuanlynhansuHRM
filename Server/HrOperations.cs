@@ -92,21 +92,43 @@ public static class HrOperations
                 var departments = catalogs["org_departments"];
                 var positions = catalogs["org_positions"];
 
-                var activeCounts = employees
-                    .Where(e => e.S("status") != "Đã nghỉ" && e.S("department") != "")
+                var activeEmployees = employees.Where(e => e.S("status") != "Đã nghỉ").ToList();
+                var activeCounts = activeEmployees
+                    .Where(e => e.S("department") != "")
                     .GroupBy(e => e.S("department"), StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
+                var empMap = employees.ToDictionary(e => e.S("id"), StringComparer.Ordinal);
                 foreach (var d in departments)
+                {
                     d["employeeCount"] = activeCounts.GetValueOrDefault(d.S("name"), 0);
+                    d["managerName"] = empMap.TryGetValue(d.S("managerId"), out var mgr)
+                        ? mgr.S("code") + " — " + mgr.S("name")
+                        : "";
+                }
 
                 var knownDepartments = departments.Select(d => d.S("name")).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var knownPositions = positions.Select(p => p.S("name")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                var orgEmployees = activeEmployees
+                    .OrderBy(e => e.S("department"))
+                    .ThenBy(e => e.S("name"))
+                    .Select(e => (JsonNode)new JsonObject
+                    {
+                        ["id"] = e.S("id"),
+                        ["code"] = e.S("code"),
+                        ["name"] = e.S("name"),
+                        ["department"] = e.S("department"),
+                        ["position"] = e.S("position"),
+                        ["status"] = e.S("status"),
+                        ["managerId"] = e.S("managerId")
+                    }).ToArray();
 
                 return Results.Json(new JsonObject
                 {
                     ["departments"] = Array(departments),
                     ["positions"] = Array(positions),
+                    ["employees"] = new JsonArray(orgEmployees),
                     ["legacyDepartments"] = Strings(employees.Select(e => e.S("department")).Where(name => !knownDepartments.Contains(name))),
                     ["legacyPositions"] = Strings(employees.Select(e => e.S("position")).Where(name => !knownPositions.Contains(name)))
                 });
@@ -152,6 +174,10 @@ public static class HrOperations
                 if (active && parent != "" && !departments.Any(d => d.S("id") == parent && Active(d)))
                     return Error("Không gắn danh mục đang dùng vào đơn vị đã ngừng sử dụng.");
 
+                var managerId = section == "departments" ? input.S("managerId") : "";
+                if (managerId != "" && db.Record(managerId)?.S("kind") != "employees")
+                    return Error("Trưởng bộ phận không tồn tại trong hồ sơ nhân sự.");
+
                 if (section == "departments")
                 {
                     var seen = new HashSet<string> { id };
@@ -181,6 +207,7 @@ public static class HrOperations
                     ["version"] = (old?["version"]?.GetValue<int>() ?? 0) + 1,
                     ["updatedAt"] = DateTimeOffset.UtcNow.ToString("O")
                 };
+                if (section == "departments") row["managerId"] = managerId;
 
                 using var c = db.Open();
                 using var tx = Begin(c);
@@ -472,9 +499,35 @@ public static class HrOperations
 
         if (type == "onboarding" && existing.Count > 0) return;
         CreateChecklist(c, db, employeeId, type, date, sourceId, actor);
+        if (type == "offboarding")
+        {
+            foreach (var asset in db.RecordsForEmployee("assets", employeeId).Where(a => a.S("status") is "" or "Đang sử dụng"))
+            {
+                var assetRow = new JsonObject
+                {
+                    ["id"] = Guid.NewGuid().ToString(),
+                    ["kind"] = "tasks",
+                    ["employeeId"] = employeeId,
+                    ["version"] = 1,
+                    ["type"] = "offboarding",
+                    ["templateKey"] = employeeId + "|asset|" + asset.S("id") + "|" + sourceId,
+                    ["title"] = $"Thu hồi tài sản: {asset.S("assetCode")} — {asset.S("assetName")}",
+                    ["status"] = "Chưa làm",
+                    ["dueDate"] = date,
+                    ["assigneeId"] = "",
+                    ["notes"] = "Tự động tạo từ danh mục tài sản đang cấp phát cho nhân sự nghỉ việc.",
+                    ["linkedRecordId"] = sourceId,
+                    ["createdBy"] = actor,
+                    ["createdAt"] = DateTimeOffset.UtcNow.ToString("O"),
+                    ["updatedAt"] = DateTimeOffset.UtcNow.ToString("O")
+                };
+                Write(c, assetRow);
+                Audit(c, actor, "Tạo công việc thu hồi tài sản", assetRow.S("id"), "", assetRow.ToJsonString());
+            }
+        }
     }
 
-    static int CreateChecklist(DbConnection c, Store db, string employeeId, string type, string date, string sourceId, string actor)
+    internal static int CreateChecklist(DbConnection c, Store db, string employeeId, string type, string date, string sourceId, string actor)
     {
         var key = employeeId + "|" + type + "|" + (sourceId == "" ? "manual" : sourceId);
         if (db.RecordsForEmployee("tasks", employeeId).Any(t => t.S("templateKey") == key || (sourceId == "" && t.S("type") == type)))

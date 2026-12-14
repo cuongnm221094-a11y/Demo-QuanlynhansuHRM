@@ -1,4 +1,4 @@
-DEMO QUẢN LÝ NHÂN SỰ 3.6.0 · BỘ CÀI WINDOWS X64
+DEMO QUẢN LÝ NHÂN SỰ 4.0.0 · BỘ CÀI WINDOWS X64
 
 1. Giải nén toàn bộ tệp ZIP.
 2. Mở DemoQuanLyNhanSu.exe để dùng ngay, hoặc nhấp đúp Cai-Dat.cmd để cài cho tài khoản Windows hiện tại và tạo lối tắt.

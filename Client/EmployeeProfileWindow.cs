@@ -36,7 +36,7 @@ public sealed class EmployeeProfileWindow:Window {
     string activeTab="overview";
     public EmployeeProfileWindow(string id,string userRole,JsonObject config,Func<string,HttpMethod?,JsonNode?,Task<JsonNode>> request,Func<string,string,Task> uploader,Func<JsonObject,Task> downloader,Func<string,Task<JsonNode>>? freshRead=null){
         employeeId=id;role=userRole;rules=config;api=request;upload=uploader;download=downloader;this.freshRead=freshRead;
-        Style=(Style)Application.Current.FindResource(typeof(Window));Title="Hồ sơ nhân viên";Width=1280;Height=830;MinWidth=Math.Min(940,SystemParameters.WorkArea.Width);MinHeight=Math.Min(530,SystemParameters.WorkArea.Height);MaxHeight=SystemParameters.WorkArea.Height;MaxWidth=SystemParameters.WorkArea.Width;Background=Canvas;WindowStartupLocation=WindowStartupLocation.CenterOwner;Content=root;
+        Style=(Style)Application.Current.FindResource(typeof(Window));Title="Hồ sơ nhân viên";Width=1300;Height=840;MinWidth=Math.Min(940,SystemParameters.WorkArea.Width);MinHeight=Math.Min(530,SystemParameters.WorkArea.Height);MaxHeight=SystemParameters.WorkArea.Height;MaxWidth=SystemParameters.WorkArea.Width;Background=Canvas;WindowStartupLocation=WindowStartupLocation.CenterOwner;Content=root;
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);root.Children.Add(new Border{Background=Brushes.White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(12,4,12,12),Child=tabs});
         tabs.SelectionChanged+=(_,e)=>{
             if(buildingTabs||e.Source!=tabs||tabs.SelectedItem is not TabItem tab)return;
@@ -54,8 +54,9 @@ public sealed class EmployeeProfileWindow:Window {
     static string S(JsonObject o,string key)=>o[key]?.ToString()??"";
     static string Date(string text)=>DateTime.TryParseExact(text,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var d)?d.ToString("dd/MM/yyyy"):text;
     static string Money(string text)=>decimal.TryParse(text,NumberStyles.Number,CultureInfo.InvariantCulture,out var d)?d.ToString("#,0.############################",CultureInfo.GetCultureInfo("vi-VN"))+" đ":"Chưa khai báo";
+    string AppName=>Owner?.Title?.Split(" · ")[0] is { Length:>0 } t?t:ClientPreferences.DefaultName;
     List<JsonObject> Items(string kind)=>dossier[kind] is JsonArray list?list.OfType<JsonObject>().Where(row=>S(row,"employeeId") is "" || S(row,"employeeId")==employeeId).ToList():[];
-    Button Action(string text,Func<Task> action,bool primary=false){var b=new Button{Content=text,FontSize=13,FontWeight=FontWeights.SemiBold,Padding=new Thickness(14,9,14,9),Margin=new Thickness(0,0,8,0),MinHeight=36,Background=primary?Accent:new SolidColorBrush(Color.FromRgb(238,243,247)),Foreground=primary?Brushes.White:Ink};b.Click+=async(_,_)=>await Guard(action);return b;}
+    Button Action(string text,Func<Task> action,bool primary=false){var b=new Button{Content=text,FontSize=12.5,FontWeight=FontWeights.SemiBold,Padding=new Thickness(12,8,12,8),Margin=new Thickness(0,0,8,0),MinHeight=34,Background=primary?Accent:new SolidColorBrush(Color.FromRgb(238,243,247)),Foreground=primary?Brushes.White:Ink};b.Click+=async(_,_)=>await Guard(action);return b;}
     async Task Guard(Func<Task> work){activityVersion++;try{IsEnabled=false;await work();}catch(Exception e){if(!closed)MessageBox.Show(this,e.Message,"Hồ sơ nhân viên");}finally{if(!closed)IsEnabled=true;}}
     public async Task Reload()=>ApplyDossier((await api(DossierPath,null,null)).AsObject());
     async Task RefreshNow(){
@@ -102,7 +103,9 @@ public sealed class EmployeeProfileWindow:Window {
         }
         Title=S(employee,"code")+" · "+S(employee,"name");Render();
     }
-    IEnumerable<string> AvailableRecordSections()=>role=="viewer"?["contracts","statuses"]:["contracts","statuses","salary","discipline","files","approvals","tasks"];
+    IEnumerable<string> AvailableRecordSections()=>role=="viewer"
+        ?["contracts","statuses"]
+        :["contracts","statuses","salary","discipline","leaves","dependents","insurance","assets","training","reviews","files","approvals","tasks"];
     public void SelectSection(string key,string? recordId=null){
         var tab=tabs.Items.Cast<TabItem>().FirstOrDefault(item=>item.Tag?.ToString()==key);
         if(tab==null)return;
@@ -130,23 +133,50 @@ public sealed class EmployeeProfileWindow:Window {
         var identityCard=new StackPanel();header.Children.Add(new Border{Background=Brushes.White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(16,13,16,13),Margin=new Thickness(0,0,0,10),Child=identityCard});
         var top=new DockPanel{LastChildFill=true};identityCard.Children.Add(top);
         var headerActions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};DockPanel.SetDock(headerActions,Dock.Right);top.Children.Add(headerActions);
-        if(role!="viewer"){headerActions.Children.Add(Action("Sửa hồ sơ",EditPersonal));headerActions.Children.Add(Action("Xuất hồ sơ",ExportDossier));}
-        headerActions.Children.Add(Action("In hồ sơ",PrintDossier));
+        if(role!="viewer"){headerActions.Children.Add(Action("Sửa hồ sơ",EditPersonal));headerActions.Children.Add(Action("Xuất Excel",ExportDossier));}
+        // Documents dropdown menu (Sơ yếu lý lịch HTML/PDF, Giấy xác nhận công tác HTML/DOCX)
+        var docMenu=new ContextMenu();
+        void AddDocItem(string label,Func<Task> run){var mi=new MenuItem{Header=label};mi.Click+=async(_,_)=>await Guard(run);docMenu.Items.Add(mi);}
+        AddDocItem("In Sơ yếu lý lịch (HTML / PDF)",PrintDossier);
+        AddDocItem("In Giấy xác nhận công tác (HTML / PDF)",()=>GenerateCertificate(docx:false));
+        AddDocItem("Xuất Word (.docx) Giấy xác nhận công tác",()=>GenerateCertificate(docx:true));
+        var docBtn=new Button{Content="Văn bản ▾",FontSize=12.5,FontWeight=FontWeights.SemiBold,Padding=new Thickness(12,8,12,8),Margin=new Thickness(0,0,8,0),MinHeight=34,Background=new SolidColorBrush(Color.FromRgb(238,243,247)),Foreground=Ink,ContextMenu=docMenu};
+        docBtn.Click+=(_,_)=>{docMenu.PlacementTarget=docBtn;docMenu.Placement=PlacementMode.Bottom;docMenu.IsOpen=true;};
+        headerActions.Children.Add(docBtn);
         var refresh=Action("↻  Làm mới",RefreshNow);refresh.Margin=new Thickness(0);headerActions.Children.Add(refresh);
         var avatar=Ui.Avatar(S(employee,"name"),51);avatar.Margin=new Thickness(0,0,12,0);DockPanel.SetDock(avatar,Dock.Left);top.Children.Add(avatar);
         var identity=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,18,0)};top.Children.Add(identity);
-        identity.Children.Add(new TextBlock{Text=S(employee,"name"),FontSize=25,FontWeight=FontWeights.SemiBold,Foreground=Ink,Margin=new Thickness(0,0,0,3),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=S(employee,"name")});
-        identity.Children.Add(new TextBlock{Text=string.Join("  ·  ",new[]{S(employee,"code"),S(employee,"department"),S(employee,"position")}.Where(x=>x!="")),FontSize=13,Foreground=Muted,TextTrimming=TextTrimming.CharacterEllipsis});
-        var badges=new UniformGrid{Columns=role=="viewer"?3:4,Margin=new Thickness(-4,11,-4,0)};identityCard.Children.Add(badges);
+        var nameRow=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};identity.Children.Add(nameRow);
+        nameRow.Children.Add(new TextBlock{Text=S(employee,"name"),FontSize=24,FontWeight=FontWeights.SemiBold,Foreground=Ink,Margin=new Thickness(0,0,10,2),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=S(employee,"name")});
+        if(role!="viewer"&&employee["profileCompleteness"]!=null&&int.TryParse(employee["profileCompleteness"]!.ToString(),out var pct)){
+            var (ink,fill)=pct>=85?("#087A5A","#E9F8F1"):pct>=60?("#80501B","#FFF2DC"):("#A23434","#FFF0F0");
+            var pill=Ui.Badge($"Hoàn thiện {pct}%",ink,fill);pill.VerticalAlignment=VerticalAlignment.Center;
+            var missing=S(employee,"missingSummary");
+            pill.ToolTip=missing==""?"Hồ sơ đã hoàn thiện đầy đủ các mục chuẩn.":"Còn thiếu: "+missing;
+            nameRow.Children.Add(pill);
+        }
+        var subtitle=string.Join("  ·  ",new[]{S(employee,"code"),S(employee,"department"),S(employee,"position"),S(employee,"managerName")==""?"":"QL: "+S(employee,"managerName")}.Where(x=>x!=""));
+        identity.Children.Add(new TextBlock{Text=subtitle,FontSize=12.5,Foreground=Muted,TextTrimming=TextTrimming.CharacterEllipsis});
+        var badges=new UniformGrid{Columns=role=="viewer"?3:5,Margin=new Thickness(-4,11,-4,0)};identityCard.Children.Add(badges);
         var tenureText=S(employee,"tenure");
         var joinDetail=S(employee,"joinDate")==""?"Chưa khai báo ngày vào làm":tenureText==""?"Từ ngày "+Date(S(employee,"joinDate")):$"Từ {Date(S(employee,"joinDate"))} · {tenureText}";
         Badge(badges,"Trạng thái làm việc",S(employee,"status"),joinDetail,true,section:"statuses");
         Badge(badges,"Hợp đồng hiện tại",S(employee,"currentContractNumber")==""?"Chưa có HĐ hiệu lực":S(employee,"currentContractNumber"),S(employee,"contractType"),section:"contracts",recordId:S(employee,"currentContractId"));
         Badge(badges,"Hạn hợp đồng",S(employee,"contractType")=="Không xác định thời hạn"?"Không xác định":Date(S(employee,"contractEndDate")),S(employee,"contractStatus"),section:"contracts",recordId:S(employee,"currentContractId"));
-        if(role!="viewer")Badge(badges,"Tổng lương hiện tại",Money(S(employee,"currentSalary")),S(employee,"salaryEffectiveDate")==""?"Chưa có ngày hiệu lực":"Hiệu lực "+Date(S(employee,"salaryEffectiveDate")),section:"salary",recordId:S(employee,"salaryRecordId"));
+        if(role!="viewer"){
+            Badge(badges,"Tổng lương hiện tại",Money(S(employee,"currentSalary")),S(employee,"salaryEffectiveDate")==""?"Chưa có ngày hiệu lực":"Hiệu lực "+Date(S(employee,"salaryEffectiveDate")),section:"salary",recordId:S(employee,"salaryRecordId"));
+            var rem=S(employee,"annualLeaveRemaining");var quota=S(employee,"annualLeaveQuota");
+            var leaveValue=quota==""?"—":$"{rem} / {quota} ngày";
+            var leaveDetail=$"NPT: {(S(employee,"dependentCount")==""?"0":S(employee,"dependentCount"))} · Tài sản: {(S(employee,"unreturnedAssetsCount")==""?"0":S(employee,"unreturnedAssetsCount"))}";
+            Badge(badges,"Phép năm còn lại",leaveValue,leaveDetail,section:"leaves");
+        }
         if(role!="viewer"){
             var actions=new WrapPanel{Margin=new Thickness(0,9,0,-6)};identityCard.Children.Add(actions);
-            actions.Children.Add(Action("+  Ký / tái ký hợp đồng",()=>Flow("contract"),true));actions.Children.Add(Action("Điều chuyển / bổ nhiệm",()=>Flow("transfer")));actions.Children.Add(Action("Điều chỉnh lương",()=>Flow("salary")));actions.Children.Add(Action("Khen thưởng / Kỷ luật",()=>Flow("discipline")));
+            actions.Children.Add(Action("+  Ký / tái ký HĐ",()=>Flow("contract"),true));
+            actions.Children.Add(Action("Điều chuyển / bổ nhiệm",()=>Flow("transfer")));
+            actions.Children.Add(Action("Điều chỉnh lương",()=>Flow("salary")));
+            actions.Children.Add(Action("Đơn nghỉ phép",()=>Flow("leaveRequest")));
+            actions.Children.Add(Action("Khen thưởng / Kỷ luật",()=>Flow("discipline")));
             var leave=Action("Nghỉ việc",()=>Flow("leave"));leave.Background=new SolidColorBrush(Color.FromRgb(253,241,241));leave.Foreground=new SolidColorBrush(Color.FromRgb(166,73,73));actions.Children.Add(leave);
             foreach(Button button in actions.Children)button.Margin=new Thickness(0,0,8,6);
         }
@@ -158,20 +188,24 @@ public sealed class EmployeeProfileWindow:Window {
         buildingTabs=false;
         SelectSection(lazyTabs.ContainsKey(preserveTab)?preserveTab:Overview);
     }
-    static string SectionLabel(string section)=>section switch{"contracts"=>"Hợp đồng","statuses"=>"Công tác","salary"=>"Lương","discipline"=>"Khen thưởng / Kỷ luật","files"=>"Tài liệu","approvals"=>"Đề xuất","tasks"=>"Tiếp nhận / bàn giao",_=>section};
+    static string SectionLabel(string section)=>section switch{
+        "contracts"=>"Hợp đồng","statuses"=>"Công tác","salary"=>"Lương","discipline"=>"Khen thưởng / KL",
+        "leaves"=>"Nghỉ phép","dependents"=>"Người thân","insurance"=>"BHXH","assets"=>"Tài sản",
+        "training"=>"Đào tạo","reviews"=>"Đánh giá","files"=>"Tài liệu","approvals"=>"Đề xuất","tasks"=>"Tiếp nhận / bàn giao",_=>section
+    };
     UIElement BuildOverview(){
         var overview=new UniformGrid{Columns=2,Margin=new Thickness(0,14,0,0)};
         var fields=Schema.Employee.Where(field=>field.Key is not("code" or "name" or "status"));
-        if(role=="viewer")fields=fields.Where(field=>field.Key is "department" or "position" or "level" or "jobType" or "joinDate" or "workEmail");
+        if(role=="viewer")fields=fields.Where(field=>field.Key is "department" or "position" or "managerId" or "level" or "jobType" or "joinDate" or "workEmail");
         foreach(var section in fields.GroupBy(field=>EditWindow.SectionFor("employees",field.Key)))Section(overview,section.Key,section.ToArray());
         return new ScrollViewer{Content=overview,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     }
     void Badge(Panel panel,string label,string value,string detail,bool status=false,string? section=null,string? recordId=null){
         var stack=new StackPanel();stack.Children.Add(new TextBlock{Text=label,FontSize=11,Foreground=Muted});
-        var main=new TextBlock{Text=value==""?"—":value,FontSize=17,FontWeight=FontWeights.SemiBold,Foreground=Ink,Margin=new Thickness(0,7,0,5),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=value};
+        var main=new TextBlock{Text=value==""?"—":value,FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ink,Margin=new Thickness(0,6,0,4),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=value};
         if(status)main.Foreground=value.Contains("nghỉ",StringComparison.OrdinalIgnoreCase)?new SolidColorBrush(Color.FromRgb(166,73,73)):Accent;
         stack.Children.Add(main);stack.Children.Add(new TextBlock{Text=detail==""?"Chưa khai báo":detail,FontSize=11,Foreground=Muted,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=detail});
-        var tile=new Button{Content=stack,Background=Canvas,BorderThickness=new Thickness(0),Padding=new Thickness(14,12,14,12),Margin=new Thickness(4,0,4,0),HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip="Mở "+label.ToLowerInvariant()};
+        var tile=new Button{Content=stack,Background=Canvas,BorderThickness=new Thickness(0),Padding=new Thickness(12,10,12,10),Margin=new Thickness(4,0,4,0),HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip="Mở "+label.ToLowerInvariant()};
         if(section!=null)tile.Click+=(_,_)=>SelectSection(section,recordId);
         panel.Children.Add(tile);
     }
@@ -179,18 +213,25 @@ public sealed class EmployeeProfileWindow:Window {
         var content=new StackPanel();parent.Children.Add(new Border{Background=Brushes.White,BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(18,16,18,4),Margin=new Thickness(4,0,4,12),Child=content});
         content.Children.Add(new TextBlock{Text=title,FontSize=15,FontWeight=FontWeights.SemiBold,Foreground=Ink,Margin=new Thickness(0,0,0,16)});
         var grid=new UniformGrid{Columns=2};content.Children.Add(grid);
-        foreach(var f in fields){if(role=="viewer"&&f.Key is "idNumber" or "idDate" or "taxCode" or "bankAccount" or "bank")continue;var p=new StackPanel{Margin=new Thickness(0,0,18,14)};p.Children.Add(new TextBlock{Text=f.Label,Foreground=Muted,FontSize=11});var value=S(employee,f.Key);p.Children.Add(new TextBlock{Text=value==""?"Chưa khai báo":Ui.FormatValue(f.Key,value),Foreground=value==""?Muted:Ink,FontSize=13,FontWeight=value==""?FontWeights.Normal:FontWeights.Medium,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)});grid.Children.Add(p);}
+        foreach(var f in fields){
+            if(role=="viewer"&&f.Key is "idNumber" or "idDate" or "idExpiryDate" or "taxCode" or "socialInsuranceNo" or "healthInsurancePlace" or "bankAccount" or "bank")continue;
+            var p=new StackPanel{Margin=new Thickness(0,0,18,14)};p.Children.Add(new TextBlock{Text=f.Label,Foreground=Muted,FontSize=11});
+            var value=f.Key=="managerId"?S(employee,"managerName"):S(employee,f.Key);
+            p.Children.Add(new TextBlock{Text=value==""?"Chưa khai báo":Ui.FormatValue(f.Key,value),Foreground=value==""?Muted:Ink,FontSize=13,FontWeight=value==""?FontWeights.Normal:FontWeights.Medium,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)});
+            grid.Children.Add(p);
+        }
     }
     void AddTab(string key,string title,Func<UIElement> build,int? count=null){
         var label=new StackPanel{Orientation=Orientation.Horizontal};label.Children.Add(new TextBlock{Text=title,VerticalAlignment=VerticalAlignment.Center});
-        if(count.HasValue)label.Children.Add(new Border{Background=new SolidColorBrush(Color.FromRgb(236,242,246)),CornerRadius=new CornerRadius(9),Padding=new Thickness(6,1,6,1),Margin=new Thickness(6,0,0,0),Child=new TextBlock{Text=count.Value.ToString(),FontSize=10,Foreground=Muted}});
+        if(count.HasValue)label.Children.Add(new Border{Background=new SolidColorBrush(Color.FromRgb(236,242,246)),CornerRadius=new CornerRadius(9),Padding=new Thickness(6,1,6,1),Margin=new Thickness(5,0,0,0),Child=new TextBlock{Text=count.Value.ToString(),FontSize=10,Foreground=Muted}});
         lazyTabs.Add(key,build);
-        tabs.Items.Add(new TabItem{Tag=key,Header=label,FontSize=12,Padding=new Thickness(11,14,11,14)});
+        tabs.Items.Add(new TabItem{Tag=key,Header=label,FontSize=11.5,Padding=new Thickness(9,12,9,12)});
     }
+    static bool IsDirectSatelliteKind(string kind)=>kind is "dependents" or "assets" or "insurance" or "training" or "reviews";
     UIElement BuildRecordsTab(string kind){
         var data=Items(kind);var dock=new DockPanel{Margin=new Thickness(4,16,4,0)};
         var heading=new DockPanel{Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(heading,Dock.Top);dock.Children.Add(heading);
-        heading.Children.Add(new TextBlock{Text=Schema.Names[kind],FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ink});
+        heading.Children.Add(new TextBlock{Text=Schema.Names.GetValueOrDefault(kind,kind),FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ink});
         var toolbar=new WrapPanel{Margin=new Thickness(0,0,0,6)};DockPanel.SetDock(toolbar,Dock.Top);dock.Children.Add(toolbar);DataGrid grid=new(){RowHeight=44,ColumnHeaderHeight=40,HeadersVisibility=DataGridHeadersVisibility.Column,BorderThickness=new Thickness(0),Background=Brushes.White,AlternatingRowBackground=Brushes.White};grids[kind]=grid;
         JsonObject? Selected()=>grid.SelectedItem is DataRowView row?data.FirstOrDefault(x=>S(x,"id")==row["_id"].ToString()):null;
         var selection=Ui.Text(kind=="contracts"?"Chọn hợp đồng để xem thông tin liên quan":"",12,Ui.Muted);
@@ -204,31 +245,48 @@ public sealed class EmployeeProfileWindow:Window {
         }
         if(role!="viewer"){
             if(kind=="files")toolbar.Children.Add(Action("+ Đính kèm tài liệu",()=>UploadAttachment(""),true));
-            else toolbar.Children.Add(Action("+ Thêm",()=>Flow(kind switch{"contracts"=>"contract","statuses"=>"transfer","salary"=>"salary",_=>"discipline"}),true));
-            if(kind!="files")toolbar.Children.Add(Action(role=="admin"?"Sửa bản ghi":"Đề xuất điều chỉnh",()=>EditRecord(kind,Selected()??throw new Exception("Chọn một bản ghi."))));
+            else if(IsDirectSatelliteKind(kind))toolbar.Children.Add(Action("+ Thêm mới",()=>EditSatelliteRecord(kind,null),true));
+            else toolbar.Children.Add(Action("+ Thêm",()=>Flow(kind switch{"contracts"=>"contract","statuses"=>"transfer","salary"=>"salary","leaves"=>"leaveRequest",_=>"discipline"}),true));
+
+            if(kind!="files"){
+                if(IsDirectSatelliteKind(kind))toolbar.Children.Add(Action("Sửa bản ghi",()=>EditSatelliteRecord(kind,Selected()??throw new Exception("Chọn một bản ghi."))));
+                else toolbar.Children.Add(Action(role=="admin"?"Sửa bản ghi":"Đề xuất điều chỉnh",()=>EditRecord(kind,Selected()??throw new Exception("Chọn một bản ghi."))));
+            }
             if(kind=="contracts")toolbar.Children.Add(Action("Tái ký từ hợp đồng này",()=>Flow("contract",Selected()??throw new Exception("Chọn hợp đồng cần tái ký."),true)));
+            if(kind=="reviews")toolbar.Children.Add(Action("Ký HĐ chính thức từ đánh giá",()=>Flow("contract")));
             if(kind!="files")toolbar.Children.Add(Action("Đính kèm vào bản ghi",()=>UploadAttachment(S(Selected()??throw new Exception("Chọn bản ghi để gắn tài liệu."),"id"))));
         }
+        if(kind is "contracts" or "statuses" or "salary" or "discipline"){
+            var printMenu=new ContextMenu();
+            var mHtml=new MenuItem{Header="In / Lưu PDF (HTML chuẩn A4)"};mHtml.Click+=async(_,_)=>await Guard(()=>GenerateRecordDoc(kind,Selected()??throw new Exception("Chọn một bản ghi để xuất văn bản."),false));
+            var mDocx=new MenuItem{Header="Xuất file Word (.docx)"};mDocx.Click+=async(_,_)=>await Guard(()=>GenerateRecordDoc(kind,Selected()??throw new Exception("Chọn một bản ghi để xuất văn bản."),true));
+            printMenu.Items.Add(mHtml);printMenu.Items.Add(mDocx);
+            var printBtn=new Button{Content="Xuất văn bản ▾",FontSize=12.5,FontWeight=FontWeights.SemiBold,Padding=new Thickness(12,8,12,8),MinHeight=34,Background=Ui.Brush(Ui.Mint),Foreground=Accent,ContextMenu=printMenu};
+            printBtn.Click+=(_,_)=>{printMenu.PlacementTarget=printBtn;printMenu.Placement=PlacementMode.Bottom;printMenu.IsOpen=true;};
+            toolbar.Children.Add(printBtn);
+        }
         toolbar.Children.Add(Action(kind=="files"?"Tải xuống":"Tài liệu liên quan",async()=>{var row=Selected()??throw new Exception("Chọn một bản ghi.");if(kind=="files")await download(row);else ShowAttachments(S(row,"id"));}));
-        var links=new ContextMenu();
-        void Link(string label,Func<Task> open){var item=new MenuItem{Header=label};item.Click+=async(_,_)=>await Guard(open);links.Items.Add(item);}
-        Link("Nghiệp vụ nguồn",()=>{var row=Selected()??throw new Exception("Chọn một bản ghi.");var key=kind=="files"?"recordId":kind=="contracts"?"predecessorId":"sourceRecordId";var id=S(row,key);if(id=="")throw new Exception("Bản ghi này được ghi nhận trực tiếp và không có nghiệp vụ nguồn.");return OpenLinkedRecord(id);});
-        if(kind=="contracts"){
-            Link("Công tác theo hợp đồng",()=>OpenLinked("workRecordId","công tác"));
-            if(role!="viewer")Link("Lương theo hợp đồng",()=>OpenLinked("salaryRecordId","lương"));
+        if(kind is "contracts" or "statuses" or "salary" or "discipline" or "files"){
+            var links=new ContextMenu();
+            void Link(string label,Func<Task> open){var item=new MenuItem{Header=label};item.Click+=async(_,_)=>await Guard(open);links.Items.Add(item);}
+            Link("Nghiệp vụ nguồn",()=>{var row=Selected()??throw new Exception("Chọn một bản ghi.");var key=kind=="files"?"recordId":kind=="contracts"?"predecessorId":"sourceRecordId";var id=S(row,key);if(id=="")throw new Exception("Bản ghi này được ghi nhận trực tiếp và không có nghiệp vụ nguồn.");return OpenLinkedRecord(id);});
+            if(kind=="contracts"){
+                Link("Công tác theo hợp đồng",()=>OpenLinked("workRecordId","công tác"));
+                if(role!="viewer")Link("Lương theo hợp đồng",()=>OpenLinked("salaryRecordId","lương"));
+            }
+            Task OpenLinked(string field,string label){
+                var row=Selected()??throw new Exception("Chọn hợp đồng.");var id=S(row,field);
+                if(id=="")throw new Exception("Hợp đồng này chưa đồng bộ "+label+".");
+                return OpenLinkedRecord(id);
+            }
+            var related=new Button{Content="Liên kết ▾",Background=Ui.Brush(Ui.Canvas),ContextMenu=links};
+            related.Click+=(_,_)=>{links.PlacementTarget=related;links.Placement=PlacementMode.Bottom;links.IsOpen=true;};toolbar.Children.Add(related);
         }
-        Task OpenLinked(string field,string label){
-            var row=Selected()??throw new Exception("Chọn hợp đồng.");var id=S(row,field);
-            if(id=="")throw new Exception("Hợp đồng này chưa đồng bộ "+label+".");
-            return OpenLinkedRecord(id);
-        }
-        var related=new Button{Content="Liên kết ▾",Background=Ui.Brush(Ui.Canvas),ContextMenu=links};
-        related.Click+=(_,_)=>{links.PlacementTarget=related;links.Placement=PlacementMode.Bottom;links.IsOpen=true;};toolbar.Children.Add(related);
         var cols=Schema.Columns(kind).Where(f=>f.Key!="employeeName").ToList();if(kind=="statuses")cols.Insert(1,new("eventType","Nghiệp vụ"));if(kind=="discipline")cols.Add(new("caseStatus","Tiến độ"));
         foreach(Button button in toolbar.Children)button.Margin=new Thickness(0,0,8,8);
-        Fill(grid,data,cols);grid.MouseDoubleClick+=async(_,_)=>await Guard(async()=>{var row=Selected();if(row==null)return;if(kind=="files")await download(row);else if(role!="viewer")await EditRecord(kind,row);});
+        Fill(grid,data,cols);grid.MouseDoubleClick+=async(_,_)=>await Guard(async()=>{var row=Selected();if(row==null)return;if(kind=="files")await download(row);else if(role!="viewer"){if(IsDirectSatelliteKind(kind))await EditSatelliteRecord(kind,row);else await EditRecord(kind,row);}});
         var table=new Grid();table.Children.Add(grid);
-        if(data.Count==0){var empty=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,IsHitTestVisible=false,Margin=new Thickness(20,45,20,20)};empty.Children.Add(new TextBlock{Text="Chưa có bản ghi",FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ink,TextAlignment=TextAlignment.Center});empty.Children.Add(new TextBlock{Text=role=="viewer"?"Dữ liệu sẽ xuất hiện khi hồ sơ được cập nhật.":kind=="files"?"Đính kèm tài liệu để hoàn thiện hồ sơ nhân viên.":"Thêm nghiệp vụ để bắt đầu theo dõi lịch sử nhân viên.",FontSize=12,Foreground=Muted,Margin=new Thickness(0,7,0,0),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center});table.Children.Add(empty);}
+        if(data.Count==0){var empty=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,IsHitTestVisible=false,Margin=new Thickness(20,45,20,20)};empty.Children.Add(new TextBlock{Text="Chưa có bản ghi",FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Ink,TextAlignment=TextAlignment.Center});empty.Children.Add(new TextBlock{Text=role=="viewer"?"Dữ liệu sẽ xuất hiện khi hồ sơ được cập nhật.":kind=="files"?"Đính kèm tài liệu để hoàn thiện hồ sơ nhân viên.":"Thêm bản ghi để theo dõi đầy đủ vòng đời nhân sự.",FontSize=12,Foreground=Muted,Margin=new Thickness(0,7,0,0),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center});table.Children.Add(empty);}
         dock.Children.Add(new Border{BorderBrush=Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Child=table});return dock;
     }
     static void Fill(DataGrid grid,List<JsonObject> data,IEnumerable<Field> fields){
@@ -253,14 +311,40 @@ public sealed class EmployeeProfileWindow:Window {
         return new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     }
     async Task<JsonObject> GetOrganization()=>(await api("organization",null,null)).AsObject();
-    async Task EditPersonal(){var raw=(await api("record/"+employeeId,null,null)).AsObject();var form=new EditWindow("personal",raw,[],rules,false,async b=>{await api("records/employees",HttpMethod.Post,b);}){Owner=this,Title="Thông tin cá nhân · "+S(employee,"name")};if(form.ShowDialog()==true)await Reload();}
+    async Task EditPersonal(){
+        var raw=(await api("record/"+employeeId,null,null)).AsObject();
+        List<JsonObject> allEmps=[];
+        try{allEmps=(await api("records/employees",null,null)).AsArray().OfType<JsonObject>().ToList();}catch{}
+        var form=new EditWindow("personal",raw,allEmps,rules,false,async b=>{await api("records/employees",HttpMethod.Post,b);}){Owner=this,Title="Thông tin cá nhân · "+S(employee,"name")};
+        if(form.ShowDialog()==true)await Reload();
+    }
+    async Task EditSatelliteRecord(string kind,JsonObject? existing){
+        var raw=existing==null?new JsonObject():(await api("record/"+S(existing,"id"),null,null)).AsObject();
+        if(existing==null){
+            raw["employeeId"]=employeeId;
+            var todayStr=DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");
+            if(kind=="dependents"){raw["isEmergencyContact"]="Không";raw["isTaxDependent"]="Có";}
+            else if(kind=="assets"){raw["assignedDate"]=todayStr;raw["status"]="Đang sử dụng";raw["condition"]="Mới";}
+            else if(kind=="insurance"){
+                raw["effectiveDate"]=todayStr;raw["eventType"]="Báo tăng";raw["status"]="Chờ thực hiện";
+                raw["socialInsuranceNo"]=S(employee,"socialInsuranceNo");raw["hospital"]=S(employee,"healthInsurancePlace");
+                var curContract=Items("contracts").FirstOrDefault(c=>S(c,"id")==S(employee,"currentContractId"));
+                if(curContract!=null&&S(curContract,"insuranceSalary")!="")raw["insuranceSalary"]=S(curContract,"insuranceSalary");
+            }
+            else if(kind=="training"){raw["startDate"]=todayStr;raw["recordType"]="Chứng chỉ hành nghề";raw["result"]="Đạt";}
+            else if(kind=="reviews"){raw["reviewDate"]=todayStr;raw["reviewType"]=S(employee,"status")=="Thử việc"?"Đánh giá thử việc":"Đánh giá định kỳ 6 tháng";raw["period"]=$"Q{(DateTime.Today.Month+2)/3}/{DateTime.Today.Year}";}
+        }
+        var form=new EditWindow(kind,raw,[employee],rules,false,async b=>{b["employeeId"]=employeeId;await api("records/"+kind,HttpMethod.Post,b);}){Owner=this,Title=(existing==null?"Thêm ":"Sửa ")+Schema.Names.GetValueOrDefault(kind,kind)+" · "+S(employee,"code")};
+        if(form.ShowDialog()==true){activeTab=kind;await Reload();}
+    }
     public async Task Flow(string operation,JsonObject? source=null,bool renew=false){
         if(role=="viewer")throw new InvalidOperationException("Tài khoản chỉ xem không tạo nghiệp vụ.");
         var value=new JsonObject();foreach(var k in new[]{"department","departmentId","position","positionId","status","currentSalary","baseSalary","kpi","allowance"})value[k]=employee[k]?.DeepClone();
-        value["effectiveDate"]=DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");value["syncWork"]="Không";value["syncSalary"]="Không";value["closeContracts"]="Không";value["eventType"]="Điều chuyển";value["recordType"]="Kỷ luật / Sự cố";value["caseStatus"]="Đang xác minh";value["eventDate"]=value["effectiveDate"]!.DeepClone();
+        var todayStr=DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");
+        value["effectiveDate"]=todayStr;value["syncWork"]="Không";value["syncSalary"]="Không";value["closeContracts"]="Không";value["eventType"]="Điều chuyển";value["recordType"]="Kỷ luật / Sự cố";value["caseStatus"]="Đang xác minh";value["eventDate"]=todayStr;
         JsonObject? original=null;
         if(operation=="contract"){
-            value["type"]="Xác định thời hạn";value["signed"]="Chưa ký";value["startDate"]=value["effectiveDate"]!.DeepClone();value["endDate"]=Calculations.ContractEnd(DateTime.Today,12,S(rules,"termMode")).ToString("yyyy-MM-dd");
+            value["type"]="Xác định thời hạn";value["signed"]="Chưa ký";value["startDate"]=todayStr;value["endDate"]=Calculations.ContractEnd(DateTime.Today,12,S(rules,"termMode")).ToString("yyyy-MM-dd");
             if(source!=null){var raw=(await api("record/"+S(source,"id"),null,null)).AsObject();foreach(var(k,v)in raw)value[k]=v?.DeepClone();
                 if(renew){
                     foreach(var k in new[]{"id","version","workRecordId","salaryRecordId","workflowId","terminated","terminationDate","terminationReason","terminationSourceId"})value.Remove(k);
@@ -272,18 +356,28 @@ public sealed class EmployeeProfileWindow:Window {
                     if(S(raw,"salaryRecordId")!=""){var linked=Items("salary").FirstOrDefault(x=>S(x,"id")==S(raw,"salaryRecordId"));if(linked!=null)foreach(var k in new[]{"currentSalary","baseSalary","kpi","allowance"})value[k]=linked[k]?.DeepClone();}
                 }
             }
+        }else if(operation=="leaveRequest"){
+            value["leaveType"]="Phép năm";value["startDate"]=todayStr;value["endDate"]=todayStr;value["days"]="1";value["paid"]="Có";
+            if(source!=null){original=(await api("record/"+S(source,"id"),null,null)).AsObject();foreach(var(k,v)in original)value[k]=v?.DeepClone();}
         }else if(operation=="discipline"&&source!=null){original=(await api("record/"+S(source,"id"),null,null)).AsObject();foreach(var(k,v)in original)value[k]=v?.DeepClone();}
         var requestId=Guid.NewGuid().ToString();var expected=employee["version"]!.DeepClone();var title=operation=="contract"&&renew?"Tái ký hợp đồng":ApprovalPresentation.OperationName(operation);var submitted=false;
         JsonNode? saved=null;
         var organization=operation is "contract" or "transfer"?await GetOrganization():null;
+        var warnings=new List<string>();
+        if(operation=="leave"){
+            var unreturned=Items("assets").Where(a=>S(a,"status") is "" or "Đang sử dụng").ToList();
+            if(unreturned.Count>0)warnings.Add($"Nhân sự đang giữ {unreturned.Count} tài sản chưa thu hồi: {string.Join(", ",unreturned.Select(a=>S(a,"assetCode")+" ("+S(a,"assetName")+")"))}. Hệ thống sẽ tự thêm vào danh sách thu hồi.");
+            var commitments=Items("training").Where(t=>S(t,"commitmentEndDate")!=""&&string.CompareOrdinal(S(t,"commitmentEndDate"),todayStr)>=0).ToList();
+            foreach(var tr in commitments)warnings.Add($"Còn cam kết đào tạo “{S(tr,"courseName")}” đến ngày {Date(S(tr,"commitmentEndDate"))} (chi phí: {Money(S(tr,"cost"))}).");
+        }
         var form=new EditWindow(operation+"Flow",value,[],rules,false,async b=>{
-            var review=new WorkflowReviewWindow(role,operation,title+" · "+S(employee,"name"),b,employee,original){Owner=OwnedWindows.Cast<Window>().LastOrDefault()??this};
+            var review=new WorkflowReviewWindow(role,operation,title+" · "+S(employee,"name"),b,employee,original,warnings){Owner=OwnedWindows.Cast<Window>().LastOrDefault()??this};
             if(review.ShowDialog()!=true)throw new Exception("Chưa xác nhận lưu. Bạn có thể tiếp tục chỉnh sửa.");
             submitted=review.SubmitForApproval;
             saved=await api(submitted?"approvals":"workflows",HttpMethod.Post,new JsonObject{["operation"]=operation,["requestId"]=requestId,["employeeId"]=employeeId,["expectedEmployeeVersion"]=expected.DeepClone(),["data"]=b.DeepClone(),["title"]=title});
         },organization:organization){Owner=this,Title=(role=="hr"?"Đề xuất · ":"")+title+" · "+S(employee,"code")};
         if(form.ShowDialog()==true){
-            var section=submitted?"approvals":operation switch{"contract"=>"contracts","transfer" or "leave"=>"statuses","salary"=>"salary",_=>"discipline"};
+            var section=submitted?"approvals":operation switch{"contract"=>"contracts","transfer" or "leave"=>"statuses","salary"=>"salary","leaveRequest"=>"leaves",_=>"discipline"};
             await Reload();
             var recordId=submitted?saved?["id"]?.ToString():(saved?["recordIds"] as JsonArray)?.Select(node=>node?.ToString())
                 .FirstOrDefault(id=>id!=null&&linkedRecords.TryGetValue(id,out var link)&&link.Section==section);
@@ -293,6 +387,7 @@ public sealed class EmployeeProfileWindow:Window {
     }
     async Task EditRecord(string kind,JsonObject row){
         if(kind=="contracts"){await Flow("contract",row);return;}
+        if(kind=="leaves"){await Flow("leaveRequest",row);return;}
         var raw=(await api("record/"+S(row,"id"),null,null)).AsObject();
         if(S(raw,"sourceRecordId")!=""){
             if(linkedRecords.TryGetValue(S(raw,"sourceRecordId"),out var link)&&link.Section=="contracts"){await Flow("contract",link.Row);return;}
@@ -336,8 +431,36 @@ public sealed class EmployeeProfileWindow:Window {
         actions.Children.Add(Action("Mở nghiệp vụ nguồn",()=>{if(grid.SelectedItem is not DataRowView selected)throw new Exception("Chọn một công việc.");var row=data.First(x=>S(x,"id")==selected["_id"].ToString());var sourceId=S(row,"linkedRecordId");if(sourceId=="")throw new Exception("Công việc này được tạo thủ công và không có nghiệp vụ nguồn.");return OpenLinkedRecord(sourceId);}));
         Fill(grid,data,[new("title","Công việc"),new("status","Trạng thái"),new("dueDate","Hạn xử lý"),new("assignee","Người phụ trách")]);grid.MouseDoubleClick+=async(_,_)=>await Guard(OpenTasks);panel.Children.Add(grid);return panel;
     }
-    async Task UploadAttachment(string recordId){if(recordId==""){var choices=new List<(string Id,string Label)>{("","Hồ sơ nhân viên (chung)")};foreach(var k in new[]{"contracts","statuses","salary","discipline"})foreach(var r in Items(k))choices.Add((S(r,"id"),Schema.Names[k]+" · "+(S(r,"number")!=""?S(r,"number"):S(r,"effectiveDate")!=""?S(r,"effectiveDate"):S(r,"title"))));var dialog=new Window{Owner=this,Title="Gắn tài liệu vào nghiệp vụ",Width=620,Height=230,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(24)};dialog.Content=panel;panel.Children.Add(new TextBlock{Text="Tài liệu thuộc hồ sơ / hợp đồng / quyết định nào?"});var select=new ComboBox{ItemsSource=choices.Select(x=>x.Label).ToList(),SelectedIndex=0};panel.Children.Add(select);var choose=new Button{Content="Chọn file và tải lên"};choose.Click+=(_,_)=>dialog.DialogResult=true;panel.Children.Add(choose);if(dialog.ShowDialog()!=true)return;recordId=choices[select.SelectedIndex].Id;}await upload(employeeId,recordId);activeTab="files";await Reload();}
+    async Task UploadAttachment(string recordId){if(recordId==""){var choices=new List<(string Id,string Label)>{("","Hồ sơ nhân viên (chung)")};foreach(var k in new[]{"contracts","statuses","salary","discipline","leaves","assets","insurance","training","reviews"})foreach(var r in Items(k))choices.Add((S(r,"id"),Schema.Names.GetValueOrDefault(k,k)+" · "+(S(r,"number")!=""?S(r,"number"):S(r,"assetCode")!=""?S(r,"assetCode"):S(r,"courseName")!=""?S(r,"courseName"):S(r,"effectiveDate")!=""?S(r,"effectiveDate"):S(r,"startDate")!=""?S(r,"startDate"):S(r,"title"))));var dialog=new Window{Owner=this,Title="Gắn tài liệu vào nghiệp vụ",Width=620,Height=230,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(24)};dialog.Content=panel;panel.Children.Add(new TextBlock{Text="Tài liệu thuộc hồ sơ / hợp đồng / quyết định nào?"});var select=new ComboBox{ItemsSource=choices.Select(x=>x.Label).ToList(),SelectedIndex=0};panel.Children.Add(select);var choose=new Button{Content="Chọn file và tải lên"};choose.Click+=(_,_)=>dialog.DialogResult=true;panel.Children.Add(choose);if(dialog.ShowDialog()!=true)return;recordId=choices[select.SelectedIndex].Id;}await upload(employeeId,recordId);activeTab="files";await Reload();}
     void ShowAttachments(string recordId){var files=Items("files").Where(x=>S(x,"recordId")==recordId).ToList();if(files.Count==0){MessageBox.Show(this,"Chưa có tài liệu gắn với bản ghi này. Dùng nút Đính kèm vào bản ghi.");return;}var window=new Window{Owner=this,Title="Tài liệu liên quan",Width=680,Height=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(24)};window.Content=new ScrollViewer{Content=panel};foreach(var f in files){var button=new Button{Content=S(f,"name")};button.Click+=async(_,_)=>{try{await download(f);}catch(Exception ex){MessageBox.Show(window,ex.Message);}};panel.Children.Add(button);}window.ShowDialog();}
     Task ExportDossier(){var dialog=new SaveFileDialog{Filter="Excel|*.xlsx",FileName=S(employee,"code")+"-ho-so.xlsx"};if(dialog.ShowDialog()==true){DossierExport.Write(dialog.FileName,dossier);}return Task.CompletedTask;}
-    Task PrintDossier(){var temp=Path.Combine(Path.GetTempPath(),$"ho-so-{S(employee,"code")}-{Guid.NewGuid():N}.html");DossierExport.WritePrintableProfileHtml(temp,dossier,Owner?.Title??ClientPreferences.DefaultName,role!="viewer");System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(temp){UseShellExecute=true});return Task.CompletedTask;}
+    Task PrintDossier(){var temp=Path.Combine(Path.GetTempPath(),$"ho-so-{S(employee,"code")}-{Guid.NewGuid():N}.html");DossierExport.WritePrintableProfileHtml(temp,dossier,AppName,role!="viewer");System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(temp){UseShellExecute=true});return Task.CompletedTask;}
+    Task GenerateCertificate(bool docx){
+        if(docx){
+            var dlg=new SaveFileDialog{Filter="Word Document|*.docx",FileName=$"Xac-nhan-cong-tac-{S(employee,"code")}.docx"};
+            if(dlg.ShowDialog()==true){DocumentTemplates.WriteEmploymentCertificate(dlg.FileName,employee,AppName,true);MessageBox.Show(this,"Đã xuất Giấy xác nhận công tác (.docx).","Văn bản nhân sự",MessageBoxButton.OK,MessageBoxImage.Information);}
+        }else{
+            var temp=Path.Combine(Path.GetTempPath(),$"xac-nhan-cong-tac-{S(employee,"code")}-{Guid.NewGuid():N}.html");
+            DocumentTemplates.WriteEmploymentCertificate(temp,employee,AppName,false);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(temp){UseShellExecute=true});
+        }
+        return Task.CompletedTask;
+    }
+    Task GenerateRecordDoc(string kind,JsonObject record,bool docx){
+        var slug=kind=="contracts"?"Hop-dong":kind=="statuses"?"Quyet-dinh-cong-tac":kind=="salary"?"Quyet-dinh-luong":"Quyet-dinh-KTKL";
+        if(docx){
+            var dlg=new SaveFileDialog{Filter="Word Document|*.docx",FileName=$"{slug}-{S(employee,"code")}.docx"};
+            if(dlg.ShowDialog()==true){
+                if(kind=="contracts")DocumentTemplates.WriteContractDocument(dlg.FileName,employee,record,AppName,true);
+                else DocumentTemplates.WriteDecisionDocument(dlg.FileName,kind,employee,record,AppName,true);
+                MessageBox.Show(this,"Đã xuất văn bản Word (.docx) thành công.","Văn bản nhân sự",MessageBoxButton.OK,MessageBoxImage.Information);
+            }
+        }else{
+            var temp=Path.Combine(Path.GetTempPath(),$"{slug}-{S(employee,"code")}-{Guid.NewGuid():N}.html");
+            if(kind=="contracts")DocumentTemplates.WriteContractDocument(temp,employee,record,AppName,false);
+            else DocumentTemplates.WriteDecisionDocument(temp,kind,employee,record,AppName,false);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(temp){UseShellExecute=true});
+        }
+        return Task.CompletedTask;
+    }
 }

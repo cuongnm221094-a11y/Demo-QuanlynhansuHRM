@@ -20,7 +20,7 @@ public static class Excel {
         public int CalculatedProbationDates {get;set;}
     }
     const string SourceRowLabel="Dòng Excel gốc", CorrectionLabel="Trường và lỗi cần sửa";
-    static readonly HashSet<string> IdentifierFields=new(StringComparer.Ordinal){"code","idNumber","taxCode","phone","bankAccount"};
+    static readonly HashSet<string> IdentifierFields=new(StringComparer.Ordinal){"code","idNumber","taxCode","socialInsuranceNo","phone","bankAccount"};
     static readonly string[] DateFormats=["yyyy-MM-dd","d/M/yyyy","d-M-yyyy","d.M.yyyy","yyyy-MM-dd'T'HH:mm:ss","yyyy-MM-dd'T'HH:mm:ss.fff"];
     static string NormalizeLabel(string text){
         var normalized=text.Normalize(NormalizationForm.FormD).ToLowerInvariant().Replace('đ','d');
@@ -32,10 +32,14 @@ public static class Excel {
         foreach(var field in Schema.Employee)Add(field.Key,field.Label,field.Key);
         Add("code","Mã số NV","Mã NV","Mã số nhân viên");Add("name","Họ tên","Tên nhân viên");
         Add("department","Đơn vị","Bộ phận");Add("position","Chức danh","Vị trí");
+        Add("managerId","ID quản lý","Quản lý");
         Add("status","Trạng thái","Tình trạng làm việc","Tình trạng công tác");
         Add("joinDate","Ngày vào làm","Ngày bắt đầu làm việc","Ngày gia nhập");
         Add("maritalStatus","Tình trạng hôn nhân");Add("children","Số người con");
         Add("idNumber","CCCD","CMND","Số CMND","CCCD/CMND","Số CCCD/CMND");Add("idDate","Ngày cấp","Ngày cấp giấy tờ");
+        Add("idExpiryDate","Hạn CCCD","Ngày hết hạn CCCD/CMND");
+        Add("socialInsuranceNo","Số sổ BHXH","Số BHXH","BHXH");
+        Add("healthInsurancePlace","Nơi khám chữa bệnh","Nơi KCB ban đầu","Bệnh viện KCB");
         Add("education","Học vấn","Trình độ");Add("school","Trường","Trường đào tạo");
         Add("workEmail","Email công ty");Add("phone","Điện thoại","SĐT","Số ĐT");Add("bankAccount","STK","Tài khoản ngân hàng");
         Add("probationStart","Ngày thử việc","Ngày bắt đầu thử việc");Add("probationEnd","Ngày kết thúc thử việc","Ngày hết thử việc");
@@ -255,5 +259,60 @@ public static class Excel {
             File.WriteAllBytes(temporary,bytes.ToArray());
             File.Move(temporary,path,replaceExisting);
         }finally{File.Delete(temporary);}
+    }
+
+    public static void WriteAttendanceTemplate(string path,List<JsonObject> employees,decimal standardDays=26m){
+        Field[] fields=[new("code","Mã nhân viên"),new("name","Họ và tên"),new("department","Phòng ban"),new("workedDays","Ngày công thực tế"),new("bonus","Thưởng thêm (VNĐ)"),new("deduction","Khấu trừ khác (VNĐ)")];
+        var rows=employees.Where(e=>(e["status"]?.ToString()??"")!="Đã nghỉ").Select(e=>new JsonObject{
+            ["code"]=e["code"]?.ToString()??"",["name"]=e["name"]?.ToString()??"",["department"]=e["department"]?.ToString()??"",
+            ["workedDays"]=standardDays.ToString(CultureInfo.InvariantCulture),["bonus"]="0",["deduction"]="0"
+        }).ToList();
+        Write(path,fields,rows,template:true);
+    }
+
+    public static JsonObject ReadAttendance(string path){
+        using var zip=ZipFile.OpenRead(path);
+        if(zip.Entries.Sum(entry=>entry.Length)>50_000_000)throw new InvalidDataException("File chấm công quá lớn.");
+        XDocument Read(string part){using var stream=zip.GetEntry(part)?.Open()??throw new InvalidDataException("File Excel thiếu thành phần "+part);return XDocument.Load(stream);}
+        var strings=zip.GetEntry("xl/sharedStrings.xml")!=null?Read("xl/sharedStrings.xml").Descendants(ns+"si").Select(item=>string.Concat(item.Descendants(ns+"t").Select(node=>node.Value))).ToArray():[];
+        string Value(XElement cell){
+            var raw=cell.Element(ns+"v")?.Value??"";
+            return (string?)cell.Attribute("t") switch{
+                "s"=>int.TryParse(raw,out var index)&&index>=0&&index<strings.Length?strings[index]:"",
+                "inlineStr"=>string.Concat(cell.Descendants(ns+"t").Select(node=>node.Value)),_=>raw
+            };
+        }
+        var sheetEntry=zip.GetEntry("xl/worksheets/sheet1.xml")??throw new InvalidDataException("Không tìm thấy trang tính đầu tiên.");
+        using var sheetStream=sheetEntry.Open();
+        var rows=XDocument.Load(sheetStream).Root?.Element(ns+"sheetData")?.Elements(ns+"row").ToArray()??[];
+        var result=new JsonObject();
+        if(rows.Length<2)return result;
+        var colMap=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var cell in rows[0].Elements(ns+"c")){
+            var label=NormalizeLabel(Value(cell));
+            if(label is "manhanvien" or "manv" or "masonv" or "code")colMap[Column(cell)]="code";
+            else if(label is "ngaycong" or "ngaycongthucte" or "congthucte" or "workeddays")colMap[Column(cell)]="workedDays";
+            else if(label is "thuong" or "thuongthem" or "thuongthemvnd" or "bonus")colMap[Column(cell)]="bonus";
+            else if(label is "khautru" or "khautrukhac" or "khautrukhacvnd" or "deduction")colMap[Column(cell)]="deduction";
+        }
+        if(!colMap.ContainsValue("code"))throw new InvalidDataException("File chấm công cần có cột 'Mã nhân viên' (hoặc 'Mã NV').");
+        foreach(var row in rows.Skip(1)){
+            string code="";decimal? worked=null,bonus=null,deduction=null;
+            foreach(var cell in row.Elements(ns+"c")){
+                if(!colMap.TryGetValue(Column(cell),out var key))continue;
+                var val=Value(cell).Trim();if(val=="")continue;
+                if(key=="code")code=val;
+                else if(decimal.TryParse(val.Replace(",",""),NumberStyles.Number,CultureInfo.InvariantCulture,out var n)){
+                    if(key=="workedDays")worked=n;else if(key=="bonus")bonus=n;else if(key=="deduction")deduction=n;
+                }
+            }
+            if(code=="")continue;
+            var entry=new JsonObject();
+            if(worked.HasValue)entry["workedDays"]=worked.Value;
+            if(bonus.HasValue)entry["bonus"]=bonus.Value;
+            if(deduction.HasValue)entry["deduction"]=deduction.Value;
+            result[code]=entry;
+        }
+        return result;
     }
 }

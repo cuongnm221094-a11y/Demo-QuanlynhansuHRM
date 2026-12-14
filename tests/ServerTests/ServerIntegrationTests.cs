@@ -459,4 +459,404 @@ public sealed class ServerIntegrationTests
         var viewerDash = JsonNode.Parse(await (await viewer.GetAsync("/api/workspace")).Content.ReadAsStringAsync())!.AsObject();
         Assert.Null(viewerDash["totalPayroll"]);
     }
+
+    [Fact]
+    public async Task EmployeeCoreV4_AllSatelliteModules_Payroll_CandidateConvert_OrgChart_And_ViewerPrivacy_Work()
+    {
+        await using var fx = new ServerFixture();
+        var (admin, _) = await SetupAndLoginAdmin(fx);
+        using var _ = admin;
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/users", new { username = "hr4", password = "HrPassword-2026!", role = "hr", active = "1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/users", new { username = "view4", password = "ViewerPass-2026!", role = "viewer", active = "1" })).StatusCode);
+
+        using var anon = fx.CreateClient();
+        var hrToken = JsonNode.Parse(await (await anon.PostAsJsonAsync("/api/login", new { username = "hr4", password = "HrPassword-2026!" })).Content.ReadAsStringAsync())!["token"]!.ToString();
+        var viewerToken = JsonNode.Parse(await (await anon.PostAsJsonAsync("/api/login", new { username = "view4", password = "ViewerPass-2026!" })).Content.ReadAsStringAsync())!["token"]!.ToString();
+        using var hr = fx.CreateClient(hrToken);
+        using var viewer = fx.CreateClient(viewerToken);
+
+        var today = Domain.Today;
+        var period = today.ToString("yyyy-MM");
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+
+        // 1. Manager & Department Org Chart
+        var mgrRes = await admin.PostAsJsonAsync("/api/records/employees", new JsonObject
+        {
+            ["code"] = "V4-MGR",
+            ["name"] = "Trần Quản Lý",
+            ["status"] = "Đang làm",
+            ["department"] = "Kỹ thuật",
+            ["position"] = "Trưởng phòng",
+            ["joinDate"] = today.AddYears(-6).ToString("yyyy-MM-dd")
+        });
+        Assert.Equal(HttpStatusCode.OK, mgrRes.StatusCode);
+        var mgr = JsonNode.Parse(await mgrRes.Content.ReadAsStringAsync())!.AsObject();
+        var mgrId = mgr["id"]!.ToString();
+
+        // Self-manager must be rejected
+        var selfMgr = (JsonObject)mgr.DeepClone();
+        selfMgr["managerId"] = mgrId;
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/records/employees", selfMgr)).StatusCode);
+
+        // Create department with managerId
+        var deptRes = await admin.PostAsJsonAsync("/api/organization/departments", new JsonObject
+        {
+            ["code"] = "TECH",
+            ["name"] = "Kỹ thuật",
+            ["managerId"] = mgrId,
+            ["active"] = true
+        });
+        Assert.Equal(HttpStatusCode.OK, deptRes.StatusCode);
+
+        // 2. Core employee with managerId, CCCD expiring soon, BHXH number
+        var empRes = await admin.PostAsJsonAsync("/api/records/employees", new JsonObject
+        {
+            ["code"] = "V4-001",
+            ["name"] = "Nguyễn Nhân Viên",
+            ["gender"] = "Nam",
+            ["birthDate"] = "1994-05-10",
+            ["status"] = "Đang làm",
+            ["department"] = "Kỹ thuật",
+            ["position"] = "Kỹ sư chính",
+            ["managerId"] = mgrId,
+            ["joinDate"] = today.AddYears(-6).ToString("yyyy-MM-dd"),
+            ["idNumber"] = "001094012345",
+            ["idExpiryDate"] = today.AddDays(20).ToString("yyyy-MM-dd"),
+            ["socialInsuranceNo"] = "7912345678",
+            ["healthInsurancePlace"] = "BV Chợ Rẫy",
+            ["phone"] = "0901234567",
+            ["workEmail"] = "nv@example.test",
+            ["bankAccount"] = "1234567890",
+            ["bank"] = "Vietcombank"
+        });
+        Assert.Equal(HttpStatusCode.OK, empRes.StatusCode);
+        var emp = JsonNode.Parse(await empRes.Content.ReadAsStringAsync())!.AsObject();
+        var empId = emp["id"]!.ToString();
+        Assert.Equal("V4-MGR — Trần Quản Lý", emp["managerName"]!.ToString());
+        Assert.Equal(69, emp["profileCompleteness"]!.GetValue<int>()); // 11/16 checkpoints filled before contract/docs
+        // 6 years seniority -> 12 + 1 = 13 annual leave days
+        Assert.Equal(13m, emp["annualLeaveQuota"]!.GetValue<decimal>());
+
+        // Verify Org Chart endpoint returns managerName and employees
+        var org = JsonNode.Parse(await (await viewer.GetAsync("/api/organization")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Contains(org["departments"]!.AsArray(), d => d!["code"]!.ToString() == "TECH" && d["managerName"]!.ToString().Contains("Trần Quản Lý"));
+        Assert.Contains(org["employees"]!.AsArray(), e => e!["id"]!.ToString() == empId && e["managerId"]!.ToString() == mgrId);
+
+        // Sign active contract with insuranceSalary = 20M and currentSalary = 30M
+        var ctRes = await admin.PostAsJsonAsync("/api/workflows", new JsonObject
+        {
+            ["operation"] = "contract",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = emp["version"]!.DeepClone(),
+            ["data"] = new JsonObject
+            {
+                ["number"] = "HDLD-V4-001",
+                ["type"] = "Không xác định thời hạn",
+                ["signed"] = "Đã ký",
+                ["signedDate"] = today.AddYears(-1).ToString("yyyy-MM-dd"),
+                ["startDate"] = today.AddYears(-1).ToString("yyyy-MM-dd"),
+                ["department"] = "Kỹ thuật",
+                ["position"] = "Kỹ sư chính",
+                ["insuranceSalary"] = "20000000",
+                ["syncWork"] = "Có",
+                ["syncSalary"] = "Có",
+                ["currentSalary"] = "30000000",
+                ["baseSalary"] = "20000000",
+                ["kpi"] = "6000000",
+                ["allowance"] = "4000000"
+            }
+        });
+        Assert.Equal(HttpStatusCode.OK, ctRes.StatusCode);
+
+        // 3. Tax dependent (expiring in 20 days -> triggers alert & reduces PIT)
+        Assert.Equal(HttpStatusCode.OK, (await hr.PostAsJsonAsync("/api/records/dependents", new JsonObject
+        {
+            ["employeeId"] = empId,
+            ["fullName"] = "Nguyễn Bé Con",
+            ["relationship"] = "Con",
+            ["isTaxDependent"] = "Có",
+            ["deductionStart"] = today.AddYears(-1).ToString("yyyy-MM-dd"),
+            ["deductionEnd"] = today.AddDays(20).ToString("yyyy-MM-dd")
+        })).StatusCode);
+
+        // 4. Leave workflow (HR blocked from direct write -> submits approval -> Admin approves; over-quota rejected)
+        Assert.Equal(HttpStatusCode.Forbidden, (await hr.PostAsJsonAsync("/api/records/leaves", new JsonObject
+        {
+            ["employeeId"] = empId,
+            ["leaveType"] = "Phép năm",
+            ["startDate"] = monthStart.ToString("yyyy-MM-dd"),
+            ["endDate"] = monthStart.AddDays(1).ToString("yyyy-MM-dd"),
+            ["days"] = "2"
+        })).StatusCode);
+
+        var empBeforeLeave = JsonNode.Parse(await (await admin.GetAsync($"/api/employees/{empId}/dossier")).Content.ReadAsStringAsync())!["employee"]!.AsObject();
+        var leaveProposalRes = await hr.PostAsJsonAsync("/api/approvals", new JsonObject
+        {
+            ["operation"] = "leaveRequest",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = empBeforeLeave["version"]!.DeepClone(),
+            ["data"] = new JsonObject
+            {
+                ["leaveType"] = "Phép năm",
+                ["startDate"] = monthStart.ToString("yyyy-MM-dd"),
+                ["endDate"] = monthStart.AddDays(1).ToString("yyyy-MM-dd"),
+                ["days"] = "2",
+                ["paid"] = "Có",
+                ["reason"] = "Việc gia đình"
+            }
+        });
+        Assert.Equal(HttpStatusCode.OK, leaveProposalRes.StatusCode);
+        var leaveProposal = JsonNode.Parse(await leaveProposalRes.Content.ReadAsStringAsync())!.AsObject();
+
+        // Approve paid leave
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/approvals/{leaveProposal["id"]}/decision", new JsonObject
+        {
+            ["version"] = leaveProposal["version"]!.DeepClone(),
+            ["decision"] = "approve",
+            ["comment"] = "Duyệt phép"
+        })).StatusCode);
+
+        // Over-quota annual leave (> remaining 11 days) must fail
+        var empAfterLeave = JsonNode.Parse(await (await admin.GetAsync($"/api/employees/{empId}/dossier")).Content.ReadAsStringAsync())!["employee"]!.AsObject();
+        Assert.Equal(2m, empAfterLeave["annualLeaveUsed"]!.GetValue<decimal>());
+        Assert.Equal(11m, empAfterLeave["annualLeaveRemaining"]!.GetValue<decimal>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/workflows", new JsonObject
+        {
+            ["operation"] = "leaveRequest",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = empAfterLeave["version"]!.DeepClone(),
+            ["data"] = new JsonObject
+            {
+                ["leaveType"] = "Phép năm",
+                ["startDate"] = monthStart.AddDays(10).ToString("yyyy-MM-dd"),
+                ["endDate"] = monthStart.AddDays(25).ToString("yyyy-MM-dd"),
+                ["days"] = "15",
+                ["paid"] = "Có"
+            }
+        })).StatusCode);
+
+        // Add 2 unpaid leave days + 2,000,000 reward in the current month for Payroll verification
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/workflows", new JsonObject
+        {
+            ["operation"] = "leaveRequest",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = empAfterLeave["version"]!.DeepClone(),
+            ["data"] = new JsonObject
+            {
+                ["leaveType"] = "Nghỉ không lương",
+                ["startDate"] = monthStart.AddDays(5).ToString("yyyy-MM-dd"),
+                ["endDate"] = monthStart.AddDays(6).ToString("yyyy-MM-dd"),
+                ["days"] = "2",
+                ["paid"] = "Không",
+                ["reason"] = "Việc cá nhân"
+            }
+        })).StatusCode);
+
+        var empBeforeReward = JsonNode.Parse(await (await admin.GetAsync($"/api/employees/{empId}/dossier")).Content.ReadAsStringAsync())!["employee"]!.AsObject();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/workflows", new JsonObject
+        {
+            ["operation"] = "discipline",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = empBeforeReward["version"]!.DeepClone(),
+            ["data"] = new JsonObject
+            {
+                ["recordType"] = "Khen thưởng",
+                ["eventDate"] = monthStart.AddDays(3).ToString("yyyy-MM-dd"),
+                ["title"] = "Thưởng sáng kiến",
+                ["rewardAmount"] = "2000000",
+                ["caseStatus"] = "Đã hoàn tất"
+            }
+        })).StatusCode);
+
+        // 5. Insurance (pending), Training (expiring certificate), Review, Asset
+        Assert.Equal(HttpStatusCode.OK, (await hr.PostAsJsonAsync("/api/records/insurance", new JsonObject
+        {
+            ["employeeId"] = empId,
+            ["eventType"] = "Báo tăng",
+            ["effectiveDate"] = monthStart.ToString("yyyy-MM-dd"),
+            ["insuranceSalary"] = "20000000",
+            ["status"] = "Chờ thực hiện"
+        })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await hr.PostAsJsonAsync("/api/records/training", new JsonObject
+        {
+            ["employeeId"] = empId,
+            ["courseName"] = "Chứng chỉ An toàn lao động",
+            ["recordType"] = "Chứng chỉ hành nghề",
+            ["startDate"] = today.AddYears(-1).ToString("yyyy-MM-dd"),
+            ["expiryDate"] = today.AddDays(15).ToString("yyyy-MM-dd"),
+            ["result"] = "Đạt"
+        })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await hr.PostAsJsonAsync("/api/records/reviews", new JsonObject
+        {
+            ["employeeId"] = empId,
+            ["reviewType"] = "Đánh giá định kỳ 6 tháng",
+            ["period"] = $"H2/{today.Year}",
+            ["reviewDate"] = today.ToString("yyyy-MM-dd"),
+            ["score"] = "92",
+            ["rating"] = "Xuất sắc"
+        })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await hr.PostAsJsonAsync("/api/records/assets", new JsonObject
+        {
+            ["employeeId"] = empId,
+            ["assetCode"] = "TS-2026-001",
+            ["assetName"] = "Laptop ThinkPad X1",
+            ["assignedDate"] = today.AddMonths(-6).ToString("yyyy-MM-dd"),
+            ["status"] = "Đang sử dụng",
+            ["value"] = "35000000"
+        })).StatusCode);
+
+        // 6. Candidate creation + 1-click conversion into Employee + 4 Onboarding tasks
+        var candRes = await hr.PostAsJsonAsync("/api/records/candidates", new JsonObject
+        {
+            ["fullName"] = "Phạm Ứng Viên",
+            ["gender"] = "Nữ",
+            ["phone"] = "0988777666",
+            ["email"] = "uv@example.test",
+            ["department"] = "Kỹ thuật",
+            ["position"] = "Kỹ sư kiểm thử",
+            ["appliedDate"] = today.ToString("yyyy-MM-dd"),
+            ["stage"] = "Đề nghị nhận việc"
+        });
+        Assert.Equal(HttpStatusCode.OK, candRes.StatusCode);
+        var cand = JsonNode.Parse(await candRes.Content.ReadAsStringAsync())!.AsObject();
+        var candId = cand["id"]!.ToString();
+
+        var convRes = await hr.PostAsJsonAsync($"/api/candidates/{candId}/convert", new JsonObject
+        {
+            ["code"] = "V4-NEW",
+            ["joinDate"] = today.ToString("yyyy-MM-dd"),
+            ["status"] = "Thử việc"
+        });
+        Assert.Equal(HttpStatusCode.OK, convRes.StatusCode);
+        var conv = JsonNode.Parse(await convRes.Content.ReadAsStringAsync())!.AsObject();
+        var newEmpId = conv["employee"]!["id"]!.ToString();
+        Assert.Equal("Đã nhận việc", conv["candidate"]!["stage"]!.ToString());
+        Assert.Equal(newEmpId, conv["candidate"]!["convertedEmployeeId"]!.ToString());
+        var newEmpDossier = JsonNode.Parse(await (await hr.GetAsync($"/api/employees/{newEmpId}/dossier")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Equal(4, newEmpDossier["tasks"]!.AsArray().Count);
+
+        // Duplicate conversion must return 409 Conflict
+        Assert.Equal(HttpStatusCode.Conflict, (await hr.PostAsJsonAsync($"/api/candidates/{candId}/convert", new JsonObject { ["code"] = "V4-DUP" })).StatusCode);
+
+        // 7. Payroll generation -> verify VN insurance (10.5% / 21.5%) + 7-bracket PIT + dependents + leave + reward
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"/api/payroll?period={period}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await hr.PostAsJsonAsync("/api/payroll/generate", new JsonObject { ["period"] = period })).StatusCode);
+
+        var genRes = await admin.PostAsJsonAsync("/api/payroll/generate", new JsonObject
+        {
+            ["period"] = period,
+            ["standardDays"] = 26
+        });
+        Assert.Equal(HttpStatusCode.OK, genRes.StatusCode);
+        var gen = JsonNode.Parse(await genRes.Content.ReadAsStringAsync())!.AsObject();
+        var empPay = gen["rows"]!.AsArray().OfType<JsonObject>().Single(r => r["employeeId"]!.ToString() == empId);
+        Assert.Equal("22", empPay["workedDays"]!.ToString());
+        Assert.Equal("2", empPay["paidLeaveDays"]!.ToString());
+        Assert.Equal("2", empPay["unpaidLeaveDays"]!.ToString());
+        var expectedGross = Math.Round(30_000_000m * (24m / 26m) + 2_000_000m, 0, MidpointRounding.AwayFromZero);
+        Assert.Equal(expectedGross.ToString(), empPay["grossSalary"]!.ToString());
+        Assert.Equal("1600000", empPay["bhxhEmployee"]!.ToString());
+        Assert.Equal("300000", empPay["bhytEmployee"]!.ToString());
+        Assert.Equal("200000", empPay["bhtnEmployee"]!.ToString());
+        Assert.Equal("4300000", empPay["insuranceEmployer"]!.ToString());
+        Assert.Equal(1, empPay["dependentCount"]!.GetValue<int>());
+        var expectedTaxable = Math.Max(0m, expectedGross - 2_100_000m - (11_000_000m + 4_400_000m));
+        var expectedPit = Domain.CalculateVietnamesePitTax(expectedTaxable);
+        Assert.Equal(expectedPit.ToString(), empPay["pitTax"]!.ToString());
+        Assert.Equal((expectedGross - 2_100_000m - expectedPit).ToString(), empPay["netSalary"]!.ToString());
+
+        // Probation employee is exempt from social insurance
+        var probPay = gen["rows"]!.AsArray().OfType<JsonObject>().Single(r => r["employeeId"]!.ToString() == newEmpId);
+        Assert.Equal("0", probPay["bhxhEmployee"]!.ToString());
+
+        // Attendance override works on draft payroll
+        var attRes = await admin.PostAsJsonAsync("/api/payroll/generate", new JsonObject
+        {
+            ["period"] = period,
+            ["standardDays"] = 26,
+            ["attendance"] = new JsonObject
+            {
+                ["V4-001"] = new JsonObject { ["workedDays"] = 24, ["bonus"] = 500000 }
+            }
+        });
+        Assert.Equal(HttpStatusCode.OK, attRes.StatusCode);
+        var empPay2 = JsonNode.Parse(await attRes.Content.ReadAsStringAsync())!["rows"]!.AsArray().OfType<JsonObject>().Single(r => r["employeeId"]!.ToString() == empId);
+        Assert.Equal("24", empPay2["workedDays"]!.ToString());
+        Assert.Equal("2500000", empPay2["bonus"]!.ToString());
+
+        // Lock payroll -> prevents regeneration and direct edits
+        var lockRes = await admin.PostAsJsonAsync("/api/payroll/lock", new JsonObject { ["period"] = period, ["status"] = "Đã chốt" });
+        Assert.Equal(HttpStatusCode.OK, lockRes.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/payroll/generate", new JsonObject { ["period"] = period })).StatusCode);
+
+        var lockedRows = JsonNode.Parse(await (await admin.GetAsync($"/api/payroll?period={period}")).Content.ReadAsStringAsync())!.AsArray();
+        var lockedOne = (JsonObject)lockedRows.OfType<JsonObject>().Single(r => r["employeeId"]!.ToString() == empId).DeepClone();
+        lockedOne["bonus"] = "9999999";
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/records/payroll", lockedOne)).StatusCode);
+
+        // Active-employee smart alerts (before resignation)
+        var activeDash = JsonNode.Parse(await (await admin.GetAsync("/api/workspace")).Content.ReadAsStringAsync())!.AsObject();
+        var activeAlerts = activeDash["tasks"]!.AsArray().Select(t => t!["category"]!.ToString()).ToHashSet();
+        Assert.Contains("CCCD sắp hết hạn", activeAlerts);
+        Assert.Contains("BHXH cần xử lý", activeAlerts);
+        Assert.Contains("Phụ thuộc sắp hết hạn", activeAlerts);
+        Assert.Contains("Chứng chỉ sắp hết hạn", activeAlerts);
+
+        // 8. Resignation with unreturned asset & no BHXH Báo giảm -> creates asset recovery task + offboarding alerts
+        var empBeforeQuit = JsonNode.Parse(await (await admin.GetAsync($"/api/employees/{empId}/dossier")).Content.ReadAsStringAsync())!["employee"]!.AsObject();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/workflows", new JsonObject
+        {
+            ["operation"] = "leave",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = empBeforeQuit["version"]!.DeepClone(),
+            ["data"] = new JsonObject { ["effectiveDate"] = today.ToString("yyyy-MM-dd"), ["reason"] = "Nghỉ theo nguyện vọng", ["closeContracts"] = "Có" }
+        })).StatusCode);
+
+        var quitDossier = JsonNode.Parse(await (await admin.GetAsync($"/api/employees/{empId}/dossier")).Content.ReadAsStringAsync())!.AsObject();
+        var offTasks = quitDossier["tasks"]!.AsArray().OfType<JsonObject>().Where(t => t["type"]!.ToString() == "offboarding").ToList();
+        Assert.Equal(5, offTasks.Count); // 4 standard + 1 asset recovery task
+        Assert.Contains(offTasks, t => t["title"]!.ToString().Contains("Thu hồi tài sản") && t["title"]!.ToString().Contains("TS-2026-001"));
+        Assert.Single(quitDossier["dependents"]!.AsArray());
+        Assert.Equal(2, quitDossier["leaves"]!.AsArray().Count);
+        Assert.Single(quitDossier["assets"]!.AsArray());
+        Assert.Single(quitDossier["insurance"]!.AsArray());
+        Assert.Single(quitDossier["training"]!.AsArray());
+        Assert.Single(quitDossier["reviews"]!.AsArray());
+
+        var dash = JsonNode.Parse(await (await admin.GetAsync("/api/workspace")).Content.ReadAsStringAsync())!.AsObject();
+        var alertCategories = dash["tasks"]!.AsArray().Select(t => t!["category"]!.ToString()).ToHashSet();
+        Assert.Contains("Tài sản chưa thu hồi", alertCategories);
+        Assert.Contains("Cần báo giảm BHXH", alertCategories);
+
+        // 9. Strict viewer privacy across all new fields, dossier sections, and satellite endpoints
+        foreach (var restrictedKind in new[] { "dependents", "leaves", "assets", "insurance", "training", "reviews", "payroll", "candidates" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"/api/records/{restrictedKind}")).StatusCode);
+
+        var viewerEmp = JsonNode.Parse(await (await viewer.GetAsync("/api/records/employees")).Content.ReadAsStringAsync())!
+            .AsArray().OfType<JsonObject>().Single(e => e["id"]!.ToString() == empId);
+        Assert.Null(viewerEmp["profileCompleteness"]);
+        Assert.Null(viewerEmp["annualLeaveQuota"]);
+        Assert.Null(viewerEmp["dependentCount"]);
+        Assert.Null(viewerEmp["unreturnedAssetsCount"]);
+        Assert.Null(viewerEmp["socialInsuranceNo"]);
+        Assert.Null(viewerEmp["idExpiryDate"]);
+
+        var viewerDossier = JsonNode.Parse(await (await viewer.GetAsync($"/api/employees/{empId}/dossier")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Null(viewerDossier["dependents"]);
+        Assert.Null(viewerDossier["leaves"]);
+        Assert.Null(viewerDossier["assets"]);
+        Assert.Null(viewerDossier["insurance"]);
+        Assert.Null(viewerDossier["training"]);
+        Assert.Null(viewerDossier["reviews"]);
+    }
 }

@@ -23,6 +23,7 @@ public static class HrService
     static readonly HashSet<string> ValidBackupKinds = new(StringComparer.Ordinal)
     {
         "employees", "contracts", "statuses", "discipline", "salary", "files",
+        "dependents", "leaves", "assets", "insurance", "training", "reviews", "payroll", "candidates",
         "org_departments", "org_positions", "approvals", "tasks"
     };
 
@@ -282,6 +283,7 @@ public static class HrService
             app.MapGet("/api/rules", () => Results.Json(db.Rules()));
             app.MapHrWorkspace(db);
             app.MapHrOperations(db);
+            app.MapHrExtensions(db);
 
             app.MapPut("/api/rules", (HttpContext ctx, JsonObject b) =>
             {
@@ -382,8 +384,8 @@ public static class HrService
             IResult Save(HttpContext ctx, string kind, JsonObject body)
             {
                 if (!Can(ctx, kind, true)) return Denied();
-                if ((string)User(ctx)["role"] == "hr" && kind is "contracts" or "statuses" or "salary" or "discipline")
-                    return Results.Json(new { error = "Nghiệp vụ này cần tạo đề xuất và được quản trị viên phê duyệt." }, statusCode: 403);
+                if ((string)User(ctx)["role"] == "hr" && kind is "contracts" or "statuses" or "salary" or "discipline" or "leaves" or "payroll")
+                    return Results.Json(new { error = "Nghiệp vụ này cần tạo đề xuất hoặc quyền quản trị viên." }, statusCode: 403);
 
                 lock (db.Gate)
                 {
@@ -395,6 +397,9 @@ public static class HrService
                     if (old != null && (old.S("kind") != kind || old.S("version") != body.S("version")))
                         return Results.Json(new { error = "Hồ sơ đã được người khác cập nhật. Tải lại và đối chiếu trước khi lưu." }, statusCode: 409);
 
+                    if (old != null && kind == "payroll" && old.S("status") is "Đã chốt" or "Đã chi trả")
+                        return Bad("Bảng lương đã chốt hoặc đã chi trả không thể chỉnh sửa trực tiếp.");
+
                     var assignmentError = HrOperations.ValidateAssignment(body, db, old);
                     if (assignmentError != null) return Bad(assignmentError);
 
@@ -403,7 +408,7 @@ public static class HrService
 
                     if (old != null && old.S("sourceRecordId") != "")
                         return Bad("Bản ghi này được sinh từ nghiệp vụ liên kết. Chỉnh tại hợp đồng/quyết định nguồn để giữ đồng bộ.");
-                    if (old != null && kind != "employees" && old.S("employeeId") != body.S("employeeId"))
+                    if (old != null && kind is not ("employees" or "candidates") && old.S("employeeId") != body.S("employeeId"))
                         return Bad("Không chuyển bản ghi lịch sử sang nhân viên khác.");
                     if (old != null && kind == "statuses" && (db.Records("salary").Any(x => x.S("sourceRecordId") == id) || db.Records("contracts").Any(x => x.S("terminationSourceId") == id)))
                         return Bad("Quyết định này liên kết lương/hợp đồng. Hãy ghi nhận một nghiệp vụ điều chỉnh mới để giữ lịch sử.");
@@ -413,7 +418,13 @@ public static class HrService
                         return Bad("Thay đổi công việc hoặc trạng thái bằng nghiệp vụ Điều chuyển / Nghỉ việc trong hồ sơ để lưu lịch sử.");
 
                     var b = (JsonObject)body.DeepClone();
-                    foreach (var k in new[] { "age", "birthMonth", "tenure", "tenureDays", "remainingDays", "state", "overlap" }) b.Remove(k);
+                    foreach (var k in new[]
+                    {
+                        "age", "birthMonth", "tenure", "tenureDays", "remainingDays", "state", "overlap",
+                        "managerName", "dependentCount", "annualLeaveQuota", "annualLeaveUsed", "annualLeaveRemaining",
+                        "unreturnedAssetsCount", "activeInsuranceStatus", "profileCompleteness", "missingSummary"
+                    })
+                        b.Remove(k);
                     b["id"] = id;
                     b["kind"] = kind;
                     b["version"] = (old?["version"]?.GetValue<int>() ?? 0) + 1;
@@ -425,7 +436,7 @@ public static class HrService
                         "INSERT INTO records VALUES(@id,@kind,@emp,@v,@b) ON CONFLICT(id) DO UPDATE SET employee_id=excluded.employee_id,version=excluded.version,body=excluded.body",
                         ("id", id), ("kind", kind), ("emp", b.S("employeeId")), ("v", b["version"]!.GetValue<int>()), ("b", b.ToJsonString()));
                     Audit(c, (string)User(ctx)["username"], old == null ? "Tạo " + kind : "Sửa " + kind, id, old?.ToJsonString() ?? "", b.ToJsonString());
-                    if (kind != "employees")
+                    if (kind is not ("employees" or "candidates"))
                         HrWorkspace.BumpEmployee(c, db, b.S("employeeId"), (string)User(ctx)["username"], "Cập nhật liên kết " + kind);
                     tx.Commit();
 

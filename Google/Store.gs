@@ -3,12 +3,22 @@
 var CLOUD_VERSION = '3.0.0';
 var CLOUD_TABLES = {
   employees:'Nhân viên', contracts:'Hợp đồng', statuses:'Công tác', salary:'Lương',
-  discipline:'Kỷ luật', files:'Tài liệu', org_departments:'Phòng ban',
-  org_positions:'Chức danh', approvals:'Đề xuất', tasks:'Công việc',
+  discipline:'Kỷ luật', files:'Tài liệu',
+  dependents:'Người thân', leaves:'Nghỉ phép', assets:'Tài sản', insurance:'BHXH',
+  training:'Đào tạo', reviews:'Đánh giá', payroll:'Bảng lương', candidates:'Ứng viên',
+  org_departments:'Phòng ban', org_positions:'Chức danh', approvals:'Đề xuất', tasks:'Công việc',
   users:'Tài khoản', config:'Quy tắc', audit:'Nhật ký', meta:'_Hệ thống', requests:'_Yêu cầu', staging:'_Chuyển dữ liệu'
 };
-var CLOUD_KINDS = ['employees','contracts','statuses','salary','discipline','files','org_departments','org_positions','approvals','tasks'];
-var CLOUD_PUBLIC_KINDS = ['employees','contracts','statuses','salary','discipline','files'];
+var CLOUD_KINDS = [
+  'employees','contracts','statuses','salary','discipline','files',
+  'dependents','leaves','assets','insurance','training','reviews','payroll','candidates',
+  'org_departments','org_positions','approvals','tasks'
+];
+var CLOUD_PUBLIC_KINDS = [
+  'employees','contracts','statuses','salary','discipline','files',
+  'dependents','leaves','assets','insurance','training','reviews','payroll','candidates'
+];
+var CLOUD_OPTIONAL_KINDS = ['dependents','leaves','assets','insurance','training','reviews','payroll','candidates'];
 function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
 function fail(message,status) { var error = new Error(message); error.status = status || 400; throw error; }
 function uid() { return Utilities.getUuid(); }
@@ -57,8 +67,15 @@ function CloudStore(options) {
   if(!this.sheetId)fail('Chưa thiết lập Google Sheets. Quản trị chạy setupNewWorkspace trong Apps Script.',503);
   this.sheetMap=options.sheetMap||JSON.parse(properties.getProperty('SHEET_IDS')||'{}');
   this.data={}; this.original={}; this.dirty=new Set(); this.createdFiles=[]; this.commitAttempted=false; this.byId=Object.create(null);
-  var kinds=options.light?['users','meta']:Object.keys(CLOUD_TABLES), self=this;
-  var ranges=kinds.map(function(kind){if(self.sheetMap[kind]===undefined)fail('Thiếu danh mục '+kind+'.',503);return "'"+CLOUD_TABLES[kind].replace(/'/g,"''")+"'!A:ZZ";});
+  var requested=options.light?['users','meta']:Object.keys(CLOUD_TABLES), self=this, kinds=[], ranges=[];
+  requested.forEach(function(kind){
+    if(self.sheetMap[kind]===undefined){
+      if(CLOUD_OPTIONAL_KINDS.indexOf(kind)>=0){self.data[kind]=[];self.original[kind]={rows:0,columns:1};return;}
+      fail('Thiếu danh mục '+kind+'.',503);
+    }
+    kinds.push(kind);
+    ranges.push("'"+CLOUD_TABLES[kind].replace(/'/g,"''")+"'!A:ZZ");
+  });
   var response=Sheets.Spreadsheets.Values.batchGet(this.sheetId,{ranges:ranges,valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:'FORMATTED_STRING'});
   kinds.forEach(function(kind,i){
     var values=((response.valueRanges||[])[i]||{}).values||[];
@@ -111,16 +128,22 @@ CloudStore.prototype.addReceipt=function(id,actor,hash,result){
 CloudStore.prototype.commit=function(){
   if(!this.dirty.size)return this.revision;
   var revision=uid();this.data.meta=[{id:'revision',value:revision},{id:'updatedAt',value:nowIso()},{id:'schema',value:1}];this.dirty.add('meta');
-  var requests=[],self=this;
+  var requests=[],self=this,addedSheet=false;
+  var maxId=Object.keys(self.sheetMap).reduce(function(m,k){return Math.max(m,Number(self.sheetMap[k])||0);},0);
   this.dirty.forEach(function(kind){
     var rows=kind==='users'?self.users:kind==='audit'?self.audits:self.records(kind), columns=cloudColumns(rows), old=self.original[kind]||{rows:0,columns:1};
     var height=Math.max(rows.length+1,old.rows,1),width=Math.max(columns.length,old.columns,1),sheetId=self.sheetMap[kind];
+    if(sheetId===undefined){
+      sheetId=++maxId;self.sheetMap[kind]=sheetId;addedSheet=true;
+      requests.push({addSheet:{properties:{sheetId:sheetId,title:CLOUD_TABLES[kind],gridProperties:{rowCount:Math.max(height,1000),columnCount:Math.max(width,26),frozenRowCount:1}}}});
+    }
     if(height>100000||width>702)fail('Danh mục vượt giới hạn thiết kế. Hãy lưu trữ bớt lịch sử trước khi tiếp tục.',413);
     requests.push({updateSheetProperties:{properties:{sheetId:sheetId,gridProperties:{rowCount:Math.max(height,1000),columnCount:Math.max(width,26)}},fields:'gridProperties.rowCount,gridProperties.columnCount'}});
     requests.push({updateCells:{range:{sheetId:sheetId,startRowIndex:0,endRowIndex:height,startColumnIndex:0,endColumnIndex:width},rows:[{values:columns.map(cloudCell)}].concat(rows.map(function(row){return {values:columns.map(function(k){return cloudCell(row[k]);})};})),fields:'userEnteredValue'}});
   });
   this.commitAttempted=true;
   Sheets.Spreadsheets.batchUpdate({requests:requests},this.sheetId);
+  if(addedSheet)PropertiesService.getScriptProperties().setProperty('SHEET_IDS',JSON.stringify(self.sheetMap));
   this.revision=revision;this.dirty.clear();this.createdFiles=[];return revision;
 };
 CloudStore.prototype.rollbackFiles=function(){

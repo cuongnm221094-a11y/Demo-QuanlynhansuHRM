@@ -140,4 +140,117 @@ yes(dossier.tasks.filter(t => t.type === 'offboarding').every(t => dossier.statu
 
 const replayData = { operation: 'salary', requestId: crypto.randomUUID(), employeeId: second.id, expectedEmployeeVersion: db.record(second.id).version, data: { effectiveDate: '2026-11-01', currentSalary: '19000000' } };
 request(admin, 'workflows', 'POST', replayData); request(hr, 'approvals', 'POST', replayData, 409);
-console.log(`${checks} Google organization, checklist, approval, ownership and linkage checks passed (synthetic in-memory data).`);
+
+// === v4.0 Employee-Core satellite modules, Org Chart, Candidate convert & Payroll ===
+const v4Mgr = employee('V4MGR', { name: 'Trần Quản Lý', department: department.name, position: position.name, status: 'Đang làm', joinDate: '2020-01-01' });
+const deptWithMgr = request(admin, 'organization/departments', 'POST', { ...department, managerId: v4Mgr.id });
+eq(deptWithMgr.managerId, v4Mgr.id);
+const v4Emp = employee('V4EMP', {
+  name: 'Nguyễn Toàn Diện', department: department.name, position: position.name, status: 'Đang làm',
+  managerId: v4Mgr.id, joinDate: '2020-01-01', idNumber: '001094012345', idExpiryDate: '2026-12-20',
+  socialInsuranceNo: '7912345678', bankAccount: '1122334455', bank: 'VCB'
+});
+yes(ctx.Domain.validate('employees', { ...v4Emp, managerId: v4Emp.id }, db, v4Emp.id)); // self-manager rejected
+const orgV4 = request(viewer, 'organization');
+yes(orgV4.departments.some(d => d.id === department.id && d.managerName.includes('Trần Quản Lý')));
+yes(orgV4.employees.some(e => e.id === v4Emp.id && e.managerId === v4Mgr.id));
+
+// Active signed contract + salary for v4Emp
+request(admin, 'workflows', 'POST', {
+  operation: 'contract', requestId: crypto.randomUUID(), employeeId: v4Emp.id, expectedEmployeeVersion: db.record(v4Emp.id).version,
+  data: { number: 'GS-V4-001', type: 'Không xác định thời hạn', signed: 'Đã ký', signedDate: '2025-01-01', startDate: '2025-01-01', department: department.name, position: position.name, insuranceSalary: '20000000', syncWork: 'Có', syncSalary: 'Có', currentSalary: '30000000', baseSalary: '20000000', kpi: '6000000', allowance: '4000000' }
+});
+
+// Add dependent, insurance, training (expiring), review, asset directly to store (validated by Domain)
+const putValidated = (kind, obj) => {
+  const row = { id: crypto.randomUUID(), kind, version: 1, updatedAt: ctx.nowIso(), ...obj };
+  eq(ctx.Domain.validate(kind, row, db, row.id), null);
+  db.put(row);
+  return row;
+};
+putValidated('dependents', { employeeId: v4Emp.id, fullName: 'Con Phụ Thuộc', relationship: 'Con', isTaxDependent: 'Có', deductionStart: '2025-01-01', deductionEnd: '2026-12-20' });
+putValidated('insurance', { employeeId: v4Emp.id, eventType: 'Báo tăng', effectiveDate: '2026-12-01', insuranceSalary: '20000000', status: 'Chờ thực hiện' });
+putValidated('training', { employeeId: v4Emp.id, courseName: 'Chứng chỉ ATLĐ', recordType: 'Chứng chỉ hành nghề', startDate: '2025-01-01', expiryDate: '2026-12-15', result: 'Đạt' });
+putValidated('reviews', { employeeId: v4Emp.id, reviewType: 'Đánh giá định kỳ 6 tháng', period: 'H2/2026', reviewDate: '2026-12-01', score: '95', rating: 'Xuất sắc' });
+putValidated('assets', { employeeId: v4Emp.id, assetCode: 'TS-GS-01', assetName: 'MacBook Pro', assignedDate: '2025-06-01', status: 'Đang sử dụng', value: '40000000' });
+
+// Leave request approval workflow + annual leave quota check (6 years seniority -> 13 days)
+const lvProp = request(hr, 'approvals', 'POST', {
+  operation: 'leaveRequest', requestId: crypto.randomUUID(), employeeId: v4Emp.id, expectedEmployeeVersion: db.record(v4Emp.id).version,
+  data: { leaveType: 'Phép năm', startDate: '2026-12-01', endDate: '2026-12-02', days: '2', paid: 'Có', reason: 'Nghỉ phép năm' }
+});
+request(admin, `approvals/${lvProp.id}/decision`, 'POST', { version: lvProp.version, decision: 'approve', comment: 'OK' });
+// Over-quota leave rejected
+request(admin, 'workflows', 'POST', {
+  operation: 'leaveRequest', requestId: crypto.randomUUID(), employeeId: v4Emp.id, expectedEmployeeVersion: db.record(v4Emp.id).version,
+  data: { leaveType: 'Phép năm', startDate: '2026-12-10', endDate: '2026-12-28', days: '15', paid: 'Có' }
+}, 400);
+// 2 unpaid leave days + 2M reward in 2026-12
+request(admin, 'workflows', 'POST', {
+  operation: 'leaveRequest', requestId: crypto.randomUUID(), employeeId: v4Emp.id, expectedEmployeeVersion: db.record(v4Emp.id).version,
+  data: { leaveType: 'Nghỉ không lương', startDate: '2026-12-07', endDate: '2026-12-08', days: '2', paid: 'Không' }
+});
+request(admin, 'workflows', 'POST', {
+  operation: 'discipline', requestId: crypto.randomUUID(), employeeId: v4Emp.id, expectedEmployeeVersion: db.record(v4Emp.id).version,
+  data: { recordType: 'Khen thưởng', eventDate: '2026-12-02', title: 'Thưởng tháng 12', rewardAmount: '2000000', caseStatus: 'Đã hoàn tất' }
+});
+
+// Candidate conversion -> employee + 4 onboarding tasks + 409 duplicate convert
+const cand = putValidated('candidates', { fullName: 'Lê Ứng Viên', department: department.name, position: position.name, appliedDate: '2026-12-01', stage: 'Đề nghị nhận việc' });
+const converted = request(hr, `candidates/${cand.id}/convert`, 'POST', { code: 'V4NEW', joinDate: '2026-12-02', status: 'Thử việc' });
+eq(converted.candidate.stage, 'Đã nhận việc');
+eq(converted.candidate.convertedEmployeeId, converted.employee.id);
+eq(request(hr, 'tasks?employeeId=' + converted.employee.id).length, 4);
+request(hr, `candidates/${cand.id}/convert`, 'POST', { code: 'V4DUP' }, 409);
+
+// Payroll generate + attendance override + lock + viewer 403
+request(viewer, 'payroll?period=2026-12', 'GET', {}, 403);
+request(hr, 'payroll/generate', 'POST', { period: '2026-12' }, 403);
+const payGen = request(admin, 'payroll/generate', 'POST', { period: '2026-12', standardDays: 26 });
+const empPay = payGen.rows.find(r => r.employeeId === v4Emp.id);
+eq(empPay.workedDays, '22'); eq(empPay.paidLeaveDays, '2'); eq(empPay.unpaidLeaveDays, '2');
+const expectedGross = Math.round(30000000 * (24 / 26) + 2000000);
+eq(empPay.grossSalary, String(expectedGross));
+eq(empPay.bhxhEmployee, '1600000'); eq(empPay.bhytEmployee, '300000'); eq(empPay.bhtnEmployee, '200000'); eq(empPay.insuranceEmployer, '4300000');
+eq(empPay.dependentCount, 1);
+const expectedTaxable = Math.max(0, expectedGross - 2100000 - (11000000 + 4400000));
+const expectedPit = ctx.Domain.pitTax(expectedTaxable);
+eq(empPay.pitTax, String(expectedPit));
+eq(empPay.netSalary, String(expectedGross - 2100000 - expectedPit));
+// Probation converted employee exempt from social insurance
+eq(payGen.rows.find(r => r.employeeId === converted.employee.id).bhxhEmployee, '0');
+// Attendance override
+const payAtt = request(admin, 'payroll/generate', 'POST', { period: '2026-12', standardDays: 26, attendance: { V4EMP: { workedDays: 24, bonus: 500000 } } });
+eq(payAtt.rows.find(r => r.employeeId === v4Emp.id).workedDays, '24');
+eq(payAtt.rows.find(r => r.employeeId === v4Emp.id).bonus, '2500000');
+// Lock payroll -> prevents regeneration
+eq(request(admin, 'payroll/lock', 'POST', { period: '2026-12', status: 'Đã chốt' }).status, 'Đã chốt');
+request(admin, 'payroll/generate', 'POST', { period: '2026-12' }, 409);
+
+// Active-employee smart alerts (before resignation)
+const activeDash = request(admin, 'workspace');
+const activeCats = new Set(activeDash.tasks.map(t => t.category));
+yes(activeCats.has('CCCD sắp hết hạn'));
+yes(activeCats.has('BHXH cần xử lý'));
+yes(activeCats.has('Phụ thuộc sắp hết hạn'));
+yes(activeCats.has('Chứng chỉ sắp hết hạn'));
+
+// Resignation with unreturned asset -> 5 offboarding tasks + offboarding alerts
+request(admin, 'workflows', 'POST', {
+  operation: 'leave', requestId: crypto.randomUUID(), employeeId: v4Emp.id, expectedEmployeeVersion: db.record(v4Emp.id).version,
+  data: { effectiveDate: '2026-12-02', reason: 'Nghỉ việc thử', closeContracts: 'Có' }
+});
+const v4Dossier = request(admin, `employees/${v4Emp.id}/dossier`);
+const v4OffTasks = v4Dossier.tasks.filter(t => t.type === 'offboarding');
+eq(v4OffTasks.length, 5);
+yes(v4OffTasks.some(t => t.title.includes('Thu hồi tài sản') && t.title.includes('TS-GS-01')));
+const v4Dash = request(admin, 'workspace');
+const v4Cats = new Set(v4Dash.tasks.map(t => t.category));
+yes(v4Cats.has('Tài sản chưa thu hồi')); yes(v4Cats.has('Cần báo giảm BHXH'));
+// Viewer dossier & employee snapshot omit sensitive v4 fields
+const v4ViewerDossier = request(viewer, `employees/${v4Emp.id}/dossier`);
+eq(v4ViewerDossier.dependents, undefined); eq(v4ViewerDossier.leaves, undefined); eq(v4ViewerDossier.assets, undefined);
+eq(v4ViewerDossier.insurance, undefined); eq(v4ViewerDossier.training, undefined); eq(v4ViewerDossier.reviews, undefined);
+eq(v4ViewerDossier.employee.profileCompleteness, undefined); eq(v4ViewerDossier.employee.annualLeaveQuota, undefined);
+
+console.log(`${checks} Google organization, checklist, approval, ownership, linkage and v4.0 Employee-Core checks passed (synthetic in-memory data).`);

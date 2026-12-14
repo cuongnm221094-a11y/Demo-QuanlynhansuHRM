@@ -85,7 +85,7 @@ public partial class MainWindow:Window {
     }
     async Task Load(string next){
         var sequence=++pageLoadSequence;
-        if(next is "organization" or "approvals" or "tasks"){await OpenBusinessWindow(next);return;}
+        if(next is "organization" or "approvals" or "tasks" or "payroll"){await OpenBusinessWindow(next);return;}
         var read=ReadPage(next);
         var previousMessage=message.Text;
         if(!read.IsCompleted)message.Text="Đang tải dữ liệu…";
@@ -117,8 +117,37 @@ public partial class MainWindow:Window {
         UpdateEmployeePreview(chooseFirst:true);
     }
     void RenderRecordPage(){
-        departmentFilter.ItemsSource=new[]{"Tất cả phòng ban"}.Concat(employees.Select(e=>e["department"]?.ToString()??"").Where(x=>x!="").Distinct().OrderBy(x=>x));departmentFilter.SelectedIndex=0;search.Text="";filter.ItemsSource=kind=="employees"?new[]{"Tất cả"}.Concat(Schema.Statuses):kind=="contracts"?new[]{"Tất cả","Sắp hết hạn","Hết hạn","Đang hiệu lực","Chưa ký","Chưa hiệu lực","Đã chấm dứt"}:new[]{"Tất cả"};filter.SelectedIndex=0;
-        summary.Text=kind switch{"employees"=>$"{employees.Count:N0} hồ sơ · Tìm theo tên, mã nhân viên hoặc phòng ban", "contracts"=>"Theo dõi hiệu lực, thời hạn và các hợp đồng liên kết.","statuses"=>"Điều chuyển, bổ nhiệm và thay đổi trạng thái theo ngày hiệu lực.","salary"=>"Lịch sử điều chỉnh và các thành phần lương theo nhân viên.","discipline"=>"Theo dõi vụ việc, quyết định và hồ sơ xử lý.","files"=>"Tài liệu được gắn với nhân viên và nghiệp vụ liên quan.","users"=>"Quản lý tài khoản truy cập và vai trò sử dụng.",_=>"Tra cứu lịch sử cập nhật trong hệ thống."};cards.Visibility=Visibility.Collapsed;UpdateAnalyticsVisibility();}
+        departmentFilter.ItemsSource=new[]{"Tất cả phòng ban"}.Concat(employees.Select(e=>e["department"]?.ToString()??"").Concat(kind=="candidates"?rows.Select(r=>r["department"]?.ToString()??""):[]).Where(x=>x!="").Distinct().OrderBy(x=>x));departmentFilter.SelectedIndex=0;search.Text="";
+        filter.ItemsSource=kind switch{
+            "employees"=>new[]{"Tất cả"}.Concat(Schema.Statuses),
+            "contracts"=>new[]{"Tất cả","Sắp hết hạn","Hết hạn","Đang hiệu lực","Chưa ký","Chưa hiệu lực","Đã chấm dứt"},
+            "leaves"=>new[]{"Tất cả","Chờ duyệt","Đã duyệt","Từ chối","Đã hủy"},
+            "discipline"=>new[]{"Tất cả","Khen thưởng","Kỷ luật / Sự cố"},
+            "assets"=>new[]{"Tất cả"}.Concat(Schema.AssetStatuses),
+            "insurance"=>new[]{"Tất cả"}.Concat(Schema.InsuranceStatuses),
+            "candidates"=>new[]{"Tất cả"}.Concat(Schema.CandidateStages),
+            _=>new[]{"Tất cả"}
+        };
+        filter.SelectedIndex=0;
+        summary.Text=kind switch{
+            "employees"=>$"{employees.Count:N0} hồ sơ · Tìm theo tên, mã nhân viên hoặc phòng ban",
+            "candidates"=>"Quản lý hồ sơ ứng viên; chọn ứng viên trúng tuyển và bấm “Tiếp nhận thành NV” để tự tạo hồ sơ & checklist tiếp nhận.",
+            "contracts"=>"Theo dõi hiệu lực, thời hạn và các hợp đồng liên kết.",
+            "statuses"=>"Điều chuyển, bổ nhiệm và thay đổi trạng thái theo ngày hiệu lực.",
+            "leaves"=>"Theo dõi nghỉ phép và quỹ phép năm tự động tính theo thâm niên; tự đồng bộ sang Bảng lương tháng.",
+            "salary"=>"Lịch sử điều chỉnh và các thành phần lương theo nhân viên.",
+            "discipline"=>"Theo dõi khen thưởng, kỷ luật, quyết định và hồ sơ xử lý.",
+            "dependents"=>"Quản lý thân nhân, liên hệ khẩn cấp và người phụ thuộc giảm trừ gia cảnh thuế TNCN.",
+            "insurance"=>"Theo dõi báo tăng, báo giảm, điều chỉnh mức đóng và chế độ BHXH / BHYT / BHTN.",
+            "assets"=>"Theo dõi tài sản, công cụ cấp phát cho nhân sự và tự động đối chiếu thu hồi khi nghỉ việc.",
+            "training"=>"Theo dõi đào tạo, chứng chỉ hành nghề, ngày hết hạn và cam kết làm việc sau đào tạo.",
+            "reviews"=>"Theo dõi đánh giá thử việc, đánh giá tái ký hợp đồng và đánh giá định kỳ.",
+            "files"=>"Tài liệu được gắn với nhân viên và nghiệp vụ liên quan.",
+            "users"=>"Quản lý tài khoản truy cập và vai trò sử dụng.",
+            _=>"Tra cứu lịch sử cập nhật trong hệ thống."
+        };
+        cards.Visibility=Visibility.Collapsed;UpdateAnalyticsVisibility();
+    }
     void ApplyFilter(bool keepSelection=true){
         if(renderingPage)return;
         var selectedId=ShowingEmployeePreview&&keepSelection?Selected()?["id"]?.ToString():null;
@@ -166,7 +195,9 @@ public partial class MainWindow:Window {
         }
     }
     bool MatchesState(JsonObject row,string state,int warningDays)=>kind switch{
-        "employees"=>row["status"]?.ToString()==state,
+        "employees" or "leaves" or "assets" or "insurance"=>row["status"]?.ToString()==state,
+        "discipline"=>row["recordType"]?.ToString()==state,
+        "candidates"=>row["stage"]?.ToString()==state,
         "dashboard"=>row["category"]?.ToString()==state,
         "contracts" when state=="Sắp hết hạn"=>row["state"]?.ToString()=="Đang hiệu lực"&&int.TryParse(row["remainingDays"]?.ToString(),out var days)&&days>=0&&days<=warningDays,
         "contracts"=>row["state"]?.ToString()==state,
@@ -178,19 +209,78 @@ public partial class MainWindow:Window {
         bool Contains(string value)=>CultureInfo.InvariantCulture.CompareInfo.IndexOf(value.Replace('đ','d').Replace('Đ','D'),query,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0;
     }
     JsonObject? Selected()=>table.SelectedItem is DataRowView r&&r["_index"] is int index&&index>=0&&index<rows.Count?rows[index]:null;
-    static bool IsEmployeeModule(string page)=>page is "contracts" or "statuses" or "salary" or "discipline" or "files";
+    static bool IsEmployeeModule(string page)=>page is "contracts" or "statuses" or "leaves" or "salary" or "discipline" or "dependents" or "insurance" or "assets" or "training" or "reviews" or "files";
+    static bool IsDirectSatelliteModule(string page)=>page is "dependents" or "insurance" or "assets" or "training" or "reviews";
     async Task Edit(JsonObject? row){
         if(row!=null&&kind=="dashboard"){
             await OpenProfile(row["employeeId"]?.ToString()??"",row["targetKind"]?.ToString(),row["recordId"]?.ToString());return;
         }
         if(row!=null&&kind=="employees"){await OpenProfile(row["id"]?.ToString()??"");return;}
         if(IsEmployeeModule(kind)){
-            if(row==null)await PickEmployeeAndFlow();
-            else await OpenProfile(row["employeeId"]?.ToString()??"",kind,row["id"]?.ToString());
+            if(row==null){
+                if(IsDirectSatelliteModule(kind)){
+                    if(role=="viewer")throw new Exception("Tài khoản chỉ xem không thể thêm dữ liệu.");
+                    var fresh=new JsonObject();
+                    var todayStr=DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");
+                    if(kind=="dependents"){fresh["isEmergencyContact"]="Không";fresh["isTaxDependent"]="Có";}
+                    else if(kind=="assets"){fresh["assignedDate"]=todayStr;fresh["status"]="Đang sử dụng";fresh["condition"]="Mới";}
+                    else if(kind=="insurance"){fresh["effectiveDate"]=todayStr;fresh["eventType"]="Báo tăng";fresh["status"]="Chờ thực hiện";}
+                    else if(kind=="training"){fresh["startDate"]=todayStr;fresh["recordType"]="Chứng chỉ hành nghề";fresh["result"]="Đạt";}
+                    else if(kind=="reviews"){fresh["reviewDate"]=todayStr;fresh["reviewType"]="Đánh giá định kỳ 6 tháng";fresh["period"]=$"Q{(DateTime.Today.Month+2)/3}/{DateTime.Today.Year}";}
+                    var satDialog=new EditWindow(kind,fresh,employees,rules,false,async body=>{await Api("records/"+kind,HttpMethod.Post,body);}){Owner=this};
+                    if(satDialog.ShowDialog()==true)await Load(kind);
+                    return;
+                }
+                await PickEmployeeAndFlow();
+            }else await OpenProfile(row["employeeId"]?.ToString()??"",kind,row["id"]?.ToString());
             return;
         }
         if(kind=="audit"){if(row!=null)MessageBox.Show(row.ToJsonString(new(){WriteIndented=true}),"Nhật ký");return;}
-        if(role=="viewer"&&row==null)throw new Exception("Tài khoản chỉ xem không thể thêm dữ liệu.");var original=row==null?new JsonObject():kind=="users"?(JsonObject)row.DeepClone():(await Api("record/"+row["id"])).AsObject();original.Remove("employeeName");if(row==null&&kind=="employees")original["status"]="Đang làm";if(row==null&&kind=="users"){original["active"]="1";original["role"]="viewer";}if(kind=="users"&&googleMode){await EditGoogleUser(original);return;}var organization=(await Api("organization")).AsObject();var dialog=new EditWindow(kind,original,employees,rules,role=="viewer",async body=>{await Api(kind=="users"?"users":"records/"+kind,HttpMethod.Post,body);},organization){Owner=this};if(dialog.ShowDialog()==true)await Load(kind);}
+        if(role=="viewer"&&row==null)throw new Exception("Tài khoản chỉ xem không thể thêm dữ liệu.");
+        var original=row==null?new JsonObject():kind=="users"?(JsonObject)row.DeepClone():(await Api("record/"+row["id"])).AsObject();
+        original.Remove("employeeName");
+        if(row==null&&kind=="employees")original["status"]="Đang làm";
+        if(row==null&&kind=="candidates"){original["appliedDate"]=DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");original["stage"]="Mới ứng tuyển";}
+        if(row==null&&kind=="users"){original["active"]="1";original["role"]="viewer";}
+        if(kind=="users"&&googleMode){await EditGoogleUser(original);return;}
+        var organization=(await Api("organization")).AsObject();
+        var dialog=new EditWindow(kind,original,employees,rules,role=="viewer",async body=>{await Api(kind=="users"?"users":"records/"+kind,HttpMethod.Post,body);},organization){Owner=this};
+        if(dialog.ShowDialog()==true)await Load(kind);
+    }
+    async Task ConvertSelectedCandidate(){
+        if(kind!="candidates"||role=="viewer")return;
+        var row=Selected()??throw new Exception("Chọn một ứng viên để tiếp nhận thành nhân viên.");
+        if(!string.IsNullOrWhiteSpace(row["convertedEmployeeId"]?.ToString())){
+            var empId=row["convertedEmployeeId"]!.ToString();
+            if(MessageBox.Show(this,"Ứng viên này đã được tiếp nhận thành nhân viên. Mở hồ sơ nhân viên ngay?","Đã tiếp nhận",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
+                await OpenProfile(empId);
+            return;
+        }
+        var dialog=new Window{Owner=this,Title="Tiếp nhận ứng viên thành nhân viên",Width=520,Height=370,WindowStartupLocation=WindowStartupLocation.CenterOwner,Style=(Style)Application.Current.FindResource(typeof(Window))};
+        var panel=new StackPanel{Margin=new Thickness(24)};dialog.Content=panel;
+        panel.Children.Add(Ui.Text(row["fullName"]?.ToString()??"",20,Ui.Ink,true));
+        panel.Children.Add(Ui.Text("Hệ thống sẽ tạo hồ sơ nhân viên mới từ ứng viên này và tự động sinh 4 đầu việc tiếp nhận (Onboarding).",12,Ui.Muted));
+        panel.Children.Add(Ui.Text("Mã nhân viên mới *",12,Ui.Ink,true));
+        var codeBox=new TextBox{Text=$"NV-{employees.Count+1:0000}",Margin=new Thickness(0,4,0,10)};panel.Children.Add(codeBox);
+        panel.Children.Add(Ui.Text("Ngày nhận việc (yyyy-MM-dd) *",12,Ui.Ink,true));
+        var joinBox=new TextBox{Text=DateTime.Today.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),Margin=new Thickness(0,4,0,10)};panel.Children.Add(joinBox);
+        panel.Children.Add(Ui.Text("Trạng thái ban đầu",12,Ui.Ink,true));
+        var statusBox=new ComboBox{ItemsSource=new[]{"Thử việc","Đang làm"},SelectedIndex=0,Margin=new Thickness(0,4,0,14)};panel.Children.Add(statusBox);
+        var btns=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};panel.Children.Add(btns);
+        var cancel=new Button{Content="Hủy",IsCancel=true,Margin=new Thickness(0,0,8,0)};btns.Children.Add(cancel);
+        var confirm=new Button{Content="Xác nhận tiếp nhận",IsDefault=true,Background=Ui.Brush(Ui.Accent),Foreground=Brushes.White};
+        confirm.Click+=(_,_)=>{if(string.IsNullOrWhiteSpace(codeBox.Text)){MessageBox.Show(dialog,"Nhập mã nhân viên.");return;}dialog.DialogResult=true;};
+        btns.Children.Add(confirm);
+        if(dialog.ShowDialog()!=true)return;
+        var res=(await Api("candidates/"+row["id"]+"/convert",HttpMethod.Post,new JsonObject{
+            ["code"]=codeBox.Text.Trim(),["joinDate"]=joinBox.Text.Trim(),["status"]=statusBox.SelectedItem?.ToString()??"Thử việc"
+        })).AsObject();
+        if(googleMode)google?.ClearBrowseCache();
+        await Load("candidates");
+        var createdId=res["employee"]?["id"]?.ToString()??"";
+        if(createdId!=""&&MessageBox.Show(this,$"Đã tiếp nhận ứng viên thành nhân viên mã {codeBox.Text.Trim()} và tạo checklist Onboarding. Mở hồ sơ nhân viên ngay?","Tiếp nhận thành công",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
+            await OpenProfile(createdId);
+    }
     async Task Export()
     {
         if (role == "viewer") throw new Exception("Tài khoản chỉ xem chưa có quyền xuất Excel.");
@@ -199,7 +289,7 @@ public partial class MainWindow:Window {
         var data = table.ItemsSource is DataView view ? view.Cast<DataRowView>().Select(r => rows[(int)r["_index"]]).ToList() : rows.ToList();
         var columns = Schema.Get(kind).Where(f => f.Type != "password").ToArray();
         if (columns.Length == 0) columns = Schema.Columns(kind);
-        if (kind is not ("employees" or "users" or "audit")) columns = [new("employeeName", "Nhân viên"), .. columns.Where(f => f.Key is not ("employeeId" or "employeeName"))];
+        if (kind is not ("employees" or "candidates" or "users" or "audit")) columns = [new("employeeName", "Nhân viên"), .. columns.Where(f => f.Key is not ("employeeId" or "employeeName"))];
         await Task.Run(() => Excel.Write(file.FileName, columns, data));
         MessageBox.Show($"Đã xuất {data.Count:N0} dòng.", preferences.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
     }

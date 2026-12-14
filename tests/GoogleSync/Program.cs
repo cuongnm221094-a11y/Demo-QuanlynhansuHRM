@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Xml.Linq;
 
 internal static class Program {
     static int checks;
@@ -220,7 +221,142 @@ internal static class Program {
         await edit.Task;
         Check(reopened.Title.StartsWith("Nhân sự An Phú mới",StringComparison.Ordinal)&&Field<object?>(reopened,"offlineHost")!=null,
             "saving the settings dialog updates the brand without restarting the active store");
+        await CheckV4WindowsClient(reopened,id,local);
         reopened.Close();
+    }
+
+    static async Task CheckV4WindowsClient(MainWindow main,string empId,string folder){
+        Task<JsonNode> Api(string path,HttpMethod? method=null,JsonNode? body=null)=>
+            (Task<JsonNode>)Invoke(main,"Api",path,method!,body!)!;
+        var today=DateTime.Today.ToString("yyyy-MM-dd");
+        var period=DateTime.Today.ToString("yyyy-MM");
+        var monthStart=new DateTime(DateTime.Today.Year,DateTime.Today.Month,1).ToString("yyyy-MM-dd");
+
+        // 1. Seed manager, Org Chart, salary, and all 6 new satellite modules against the live offline SQLite host
+        var mgr=(await Api("records/employees",HttpMethod.Post,new JsonObject{
+            ["code"]="LOCAL-MGR",["name"]="Trần Trưởng Phòng",["status"]="Đang làm",["department"]="Vận hành",["position"]="Trưởng phòng",["joinDate"]="2020-01-01"
+        })).AsObject();
+        var mgrId=mgr["id"]!.ToString();
+
+        var empRaw=(await Api("record/"+empId)).AsObject();
+        empRaw["managerId"]=mgrId;empRaw["joinDate"]="2021-01-01";empRaw["idNumber"]="001095001234";empRaw["socialInsuranceNo"]="7900112233";
+        await Api("records/employees",HttpMethod.Post,empRaw);
+
+        await Api("organization/adopt",HttpMethod.Post,new JsonObject());
+        var orgBefore=(await Api("organization")).AsObject();
+        var opsDept=orgBefore["departments"]!.AsArray().OfType<JsonObject>().First(d=>d["name"]!.ToString()=="Vận hành");
+        var deptUpdate=(JsonObject)opsDept.DeepClone();
+        deptUpdate["managerId"]=mgrId;
+        await Api("organization/departments",HttpMethod.Post,deptUpdate);
+
+        var dossierNow=(await Api("employees/"+empId+"/dossier")).AsObject();
+        var ver=dossierNow["employee"]!["version"]!.DeepClone();
+        await Api("workflows",HttpMethod.Post,new JsonObject{
+            ["operation"]="salary",["requestId"]=Guid.NewGuid().ToString(),["employeeId"]=empId,["expectedEmployeeVersion"]=ver,
+            ["data"]=new JsonObject{["effectiveDate"]=monthStart,["currentSalary"]="25000000",["baseSalary"]="18000000",["kpi"]="5000000",["allowance"]="2000000"}
+        });
+        dossierNow=(await Api("employees/"+empId+"/dossier")).AsObject();
+        await Api("workflows",HttpMethod.Post,new JsonObject{
+            ["operation"]="leaveRequest",["requestId"]=Guid.NewGuid().ToString(),["employeeId"]=empId,["expectedEmployeeVersion"]=dossierNow["employee"]!["version"]!.DeepClone(),
+            ["data"]=new JsonObject{["leaveType"]="Phép năm",["startDate"]=monthStart,["endDate"]=monthStart,["days"]="1",["paid"]="Có",["reason"]="Nghỉ thử WPF"}
+        });
+        await Api("records/dependents",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["fullName"]="Nguyễn Con Nhỏ",["relationship"]="Con",["isTaxDependent"]="Có",["deductionStart"]="2025-01-01"});
+        await Api("records/insurance",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["eventType"]="Báo tăng",["effectiveDate"]=monthStart,["insuranceSalary"]="18000000",["status"]="Hoàn tất"});
+        await Api("records/assets",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["assetCode"]="TS-WIN-001",["assetName"]="Laptop Dell Latitude",["assignedDate"]=monthStart,["status"]="Đang sử dụng",["value"]="28000000"});
+        await Api("records/training",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["courseName"]="An toàn thông tin",["recordType"]="Chứng chỉ hành nghề",["startDate"]=monthStart,["expiryDate"]="2028-01-01",["result"]="Đạt"});
+        await Api("records/reviews",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["reviewType"]="Đánh giá định kỳ 6 tháng",["period"]="H2/2026",["reviewDate"]=today,["score"]="90",["rating"]="Xuất sắc"});
+
+        // Candidate -> 1-click conversion into Employee
+        var cand=(await Api("records/candidates",HttpMethod.Post,new JsonObject{
+            ["fullName"]="Lê Ứng Viên WPF",["department"]="Vận hành",["appliedDate"]=today,["stage"]="Đề nghị nhận việc"
+        })).AsObject();
+        var conv=(await Api("candidates/"+cand["id"]+"/convert",HttpMethod.Post,new JsonObject{
+            ["code"]="LOCAL-NEW",["joinDate"]=today,["status"]="Thử việc"
+        })).AsObject();
+        Check(conv["candidate"]!["stage"]!.ToString()=="Đã nhận việc"&&conv["employee"]!["code"]!.ToString()=="LOCAL-NEW",
+            "candidate converts into an offline employee record");
+
+        // 2. Real WPF EmployeeProfileWindow exercising all 6 new lazy satellite tabs
+        var profile=new EmployeeProfileWindow(empId,"admin",new JsonObject(),Api,(_,_)=>Task.CompletedTask,_=>Task.CompletedTask);
+        await profile.Reload();
+        var grids=Field<Dictionary<string,DataGrid>>(profile,"grids");
+        Check(grids.Count==0,"v4 profile keeps all satellite tabs lazy before selection");
+        foreach(var tab in new[]{"leaves","dependents","insurance","assets","training","reviews"}){
+            profile.SelectSection(tab);
+            Check(grids.ContainsKey(tab)&&((DataView)grids[tab].ItemsSource).Count>=1,$"profile renders live offline data in {tab} tab");
+        }
+        profile.Close();
+
+        // 3. Real WPF OrganizationWindow Org Chart (Department tree + Direct Reporting tree)
+        var orgWindow=new OrganizationWindow("admin",Api);
+        await orgWindow.Reload();
+        var orgChartTree=Field<TreeView>(orgWindow,"orgChartTree");
+        var reportingTree=Field<TreeView>(orgWindow,"reportingTree");
+        Check(orgChartTree.Items.Count>=1&&reportingTree.Items.Count>=1,"OrganizationWindow renders both department and reporting Org Chart trees");
+        orgWindow.Close();
+
+        // 4. Excel attendance template round-trip + real WPF PayrollWindow generation
+        var staff=(await Api("records/employees")).AsArray().OfType<JsonObject>().ToList();
+        var attPath=Path.Combine(folder,"cham-cong-test.xlsx");
+        Excel.WriteAttendanceTemplate(attPath,staff,26m);
+        var parsedAtt=Excel.ReadAttendance(attPath);
+        Check(parsedAtt["LOCAL-001"]?["workedDays"]?.GetValue<decimal>()==26m,"attendance Excel template round-trips employee codes and worked days");
+
+        var payrollWindow=new PayrollWindow("admin",Api,staff,"Demo Quản lý nhân sự");
+        Set(payrollWindow,"importedAttendance",parsedAtt);
+        await Call(payrollWindow,"GeneratePayroll");
+        var payGrid=Field<DataGrid>(payrollWindow,"grid");
+        var payTotals=Field<TextBlock>(payrollWindow,"totals");
+        Check(((DataView)payGrid.ItemsSource).Count>=3&&payTotals.Text.Contains("Thực lĩnh"),"PayrollWindow generates and displays live monthly payroll rows and totals");
+        var payRows=Field<List<JsonObject>>(payrollWindow,"rows");
+        var empPayRow=payRows.First(r=>r["employeeId"]!.ToString()==empId);
+        payrollWindow.Close();
+
+        // 5. Real OpenXML .docx & HTML template generation + full multi-sheet Dossier export
+        var fullDossier=(await Api("employees/"+empId+"/dossier")).AsObject();
+        var empObj=fullDossier["employee"]!.AsObject();
+        var contractObj=fullDossier["contracts"]![0]!.AsObject();
+        var salaryObj=fullDossier["salary"]![0]!.AsObject();
+
+        void VerifyDocx(string filePath,string expectedSnippet,string label){
+            using var zip=ZipFile.OpenRead(filePath);
+            Check(zip.GetEntry("[Content_Types].xml")!=null&&zip.GetEntry("_rels/.rels")!=null&&zip.GetEntry("word/document.xml")!=null,label+" contains valid OpenXML parts");
+            using var stream=zip.GetEntry("word/document.xml")!.Open();
+            var xml=XDocument.Load(stream).ToString();
+            Check(xml.Contains(expectedSnippet,StringComparison.Ordinal),label+" embeds expected Vietnamese content");
+        }
+
+        var ctDocx=Path.Combine(folder,"hop-dong.docx");
+        var ctHtml=Path.Combine(folder,"hop-dong.html");
+        DocumentTemplates.WriteContractDocument(ctDocx,empObj,contractObj,"Demo Quản lý nhân sự",docx:true);
+        DocumentTemplates.WriteContractDocument(ctHtml,empObj,contractObj,"Demo Quản lý nhân sự",docx:false);
+        VerifyDocx(ctDocx,"LOCAL-HD","contract .docx");
+        Check(File.ReadAllText(ctHtml).Contains("Nguyễn Nhân Sự"),"contract HTML contains employee name");
+
+        var decDocx=Path.Combine(folder,"quyet-dinh-luong.docx");
+        DocumentTemplates.WriteDecisionDocument(decDocx,"salary",empObj,salaryObj,"Demo Quản lý nhân sự",docx:true);
+        VerifyDocx(decDocx,"QUYẾT ĐỊNH ĐIỀU CHỈNH MỨC LƯƠNG","salary decision .docx");
+
+        var certDocx=Path.Combine(folder,"xac-nhan-cong-tac.docx");
+        DocumentTemplates.WriteEmploymentCertificate(certDocx,empObj,"Demo Quản lý nhân sự",docx:true);
+        VerifyDocx(certDocx,"GIẤY XÁC NHẬN CÔNG TÁC","employment certificate .docx");
+
+        var slipHtml=Path.Combine(folder,"phieu-luong.html");
+        DocumentTemplates.WritePayslipHtml(slipHtml,empPayRow,"Demo Quản lý nhân sự");
+        Check(File.ReadAllText(slipHtml).Contains(period)&&File.ReadAllText(slipHtml).Contains("THỰC LĨNH"),"payslip HTML renders period and net pay");
+
+        var dossierXlsx=Path.Combine(folder,"ho-so-day-du.xlsx");
+        var dossierHtml=Path.Combine(folder,"so-yeu-ly-lich.html");
+        DossierExport.Write(dossierXlsx,fullDossier);
+        DossierExport.WritePrintableProfileHtml(dossierHtml,fullDossier,"Demo Quản lý nhân sự",privileged:true);
+        using(var zip=ZipFile.OpenRead(dossierXlsx)){
+            using var wbStream=zip.GetEntry("xl/workbook.xml")!.Open();
+            var wbXml=XDocument.Load(wbStream).ToString();
+            foreach(var sheetName in new[]{"Nghỉ phép","Người thân","Bảo hiểm xã hội","Tài sản","Đào tạo Chứng chỉ","Đánh giá"})
+                Check(wbXml.Contains(sheetName,StringComparison.Ordinal),$"full dossier Excel includes {sheetName} sheet");
+        }
+        Check(File.ReadAllText(dossierHtml).Contains("Laptop Dell Latitude")&&File.ReadAllText(dossierHtml).Contains("Nguyễn Con Nhỏ"),
+            "printable HTML dossier includes v4.0 satellite sections");
     }
 
     static async Task CheckEmployeeImport(string folder){

@@ -70,6 +70,7 @@ public static class HrApprovals
         "transfer" => "Điều chuyển / bổ nhiệm",
         "salary" => "Điều chỉnh lương",
         "leave" => "Ghi nhận nghỉ việc",
+        "leaveRequest" => "Đề xuất nghỉ phép",
         "discipline" => "Ghi nhận khen thưởng / kỷ luật",
         _ => "Đề xuất nhân sự"
     };

@@ -121,18 +121,21 @@ function cloudRoute(ctx,db,path,method,body) {
 }
 function cloudSave(ctx,db,kind,body) {
   if(kind==='files')fail('Tải tài liệu qua chức năng Thêm tài liệu.');
-  if(ctx.role==='hr'&&['contracts','statuses','salary','discipline'].indexOf(kind)>=0)fail('Nghiệp vụ này cần tạo đề xuất và được quản trị viên phê duyệt.',403);
+  if(ctx.role==='hr'&&['contracts','statuses','salary','discipline','leaves','payroll'].indexOf(kind)>=0)fail('Nghiệp vụ này cần tạo đề xuất hoặc quyền quản trị viên.',403);
   var id=cloudString(body.id)||uid(),old=db.record(id);
   if(!/^[0-9a-fA-F-]{36}$/.test(id))fail('ID không hợp lệ.');
   if(old&&(old.kind!==kind||String(old.version)!==String(body.version)))fail('Hồ sơ đã được người khác cập nhật. Tải lại và đối chiếu trước khi lưu.',409);
+  if(old&&kind==='payroll'&&['Đã chốt','Đã chi trả'].indexOf(cloudString(old.status))>=0)fail('Bảng lương đã chốt hoặc đã chi trả không thể chỉnh sửa trực tiếp.');
   var error=Operations.validateAssignment(body,db,old);if(error)fail(error);error=Domain.validate(kind,body,db,id);if(error)fail(error);
   if(old&&cloudString(old.sourceRecordId))fail('Bản ghi này sinh từ nghiệp vụ liên kết. Chỉnh tại hợp đồng/quyết định nguồn.');
-  if(old&&kind!=='employees'&&old.employeeId!==body.employeeId)fail('Không chuyển bản ghi lịch sử sang nhân viên khác.');
+  if(old&&kind!=='employees'&&kind!=='candidates'&&old.employeeId!==body.employeeId)fail('Không chuyển bản ghi lịch sử sang nhân viên khác.');
   if(old&&kind==='statuses'&&(db.records('salary').some(function(x){return x.sourceRecordId===id;})||db.records('contracts').some(function(x){return x.terminationSourceId===id;})))fail('Quyết định này liên kết lương/hợp đồng. Hãy ghi nhận một nghiệp vụ điều chỉnh mới.');
   if(old&&kind==='contracts'&&(cloudString(old.workRecordId)||cloudString(old.salaryRecordId)))fail('Mở hồ sơ nhân viên và dùng chức năng sửa hợp đồng liên kết.');
   if(old&&kind==='employees'&&['department','position','status','departmentId','positionId'].some(function(k){return cloudString(old[k])!==cloudString(body[k]);}))fail('Thay đổi công việc hoặc trạng thái bằng nghiệp vụ Điều chuyển / Nghỉ việc để lưu lịch sử.');
-  var value=clone(body);['age','birthMonth','tenure','tenureDays','remainingDays','state','overlap','employeeName'].forEach(function(k){delete value[k];});value.id=id;value.kind=kind;value.version=Number(old&&old.version||0)+1;value.updatedAt=nowIso();db.put(value);
-  db.audit(ctx.username,old?'Sửa '+kind:'Tạo '+kind,id,old,value);if(kind!=='employees')Workspace.bumpEmployee(db,value.employeeId,ctx.username,'Cập nhật liên kết '+kind);return cloudPublic(ctx,db,value);
+  var value=clone(body);
+  ['age','birthMonth','tenure','tenureDays','remainingDays','state','overlap','employeeName','managerName','dependentCount','annualLeaveQuota','annualLeaveUsed','annualLeaveRemaining','unreturnedAssetsCount','activeInsuranceStatus','profileCompleteness','missingSummary'].forEach(function(k){delete value[k];});
+  value.id=id;value.kind=kind;value.version=Number(old&&old.version||0)+1;value.updatedAt=nowIso();db.put(value);
+  db.audit(ctx.username,old?'Sửa '+kind:'Tạo '+kind,id,old,value);if(kind!=='employees'&&kind!=='candidates')Workspace.bumpEmployee(db,value.employeeId,ctx.username,'Cập nhật liên kết '+kind);return cloudPublic(ctx,db,value);
 }
 function cloudImportEmployees(ctx,db,body) {
   if(!cloudCan(ctx,'employees',true))fail('Bạn không có quyền nhập dữ liệu.',403);
@@ -193,7 +196,7 @@ function cloudMigrate(ctx,db,body) {
   var staged=db.records('staging').filter(function(r){return r.batchId===body.batchId&&r.actorId===ctx.id;});
   records.filter(function(r){return r.kind==='files';}).forEach(function(r){var f=staged.filter(function(x){return x.id===r.id;})[0];if(!f||Number(f.size)!==Number(r.size)||f.name!==r.name)fail('Chưa chuyển đủ tài liệu: '+r.name);r.driveId=f.driveId;r.sha256=f.sha256;r.mimeType='application/octet-stream';delete r.stored;});
   records.forEach(function(row){db.put(row);});
-  records.forEach(function(row){if(['employees','org_departments','org_positions'].indexOf(row.kind)<0&&(!db.record(row.employeeId)||db.record(row.employeeId).kind!=='employees'))fail('Bản sao có liên kết nhân viên không hợp lệ.');});
+  records.forEach(function(row){if(['employees','org_departments','org_positions','candidates'].indexOf(row.kind)<0&&(!db.record(row.employeeId)||db.record(row.employeeId).kind!=='employees'))fail('Bản sao có liên kết nhân viên không hợp lệ.');});
   var config=(source.config||[]).filter(function(x){return x.id==='rules';})[0];if(config)db.setRules(typeof config.body==='string'?JSON.parse(config.body):config.body);
   // Keep stable user IDs for proposal ownership and checklist assignment.
   // Map identities explicitly; no password hashes or sessions enter Sheets.

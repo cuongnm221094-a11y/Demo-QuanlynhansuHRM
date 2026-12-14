@@ -93,7 +93,7 @@ public sealed class ApprovalWindow : Window {
             var dossier=employeeDossier??(await api("employees/"+Uri.EscapeDataString(S(row,"employeeId"))+"/dossier",null,null)).AsObject();
             var current=dossier["employee"]!.AsObject();var data=row["data"]?.AsObject()??new JsonObject();JsonObject? original=null;
             if(row["recordBefore"] is not JsonObject&&S(data,"id") is { Length:>0 } id){
-                var section=S(row,"operation") switch{"contract"=>"contracts","discipline"=>"discipline",_=>null};
+                var section=S(row,"operation") switch{"contract"=>"contracts","discipline"=>"discipline","leaveRequest"=>"leaves",_=>null};
                 if(section!=null)original=(dossier[section] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(item=>S(item,"id")==id);
             }
             if(sequence!=detailSequence)return;RenderDetails(row,current,original,draft);
@@ -138,7 +138,7 @@ public sealed class ApprovalWindow : Window {
 
 internal static class ApprovalPresentation {
     static string S(JsonObject? value,string key)=>value?[key]?.ToString()??"";
-    public static string OperationName(string operation)=>operation switch{"contract"=>"Ký / cập nhật hợp đồng","transfer"=>"Điều chuyển / bổ nhiệm","salary"=>"Điều chỉnh lương","leave"=>"Ghi nhận nghỉ việc","discipline"=>"Ghi nhận khen thưởng / kỷ luật",_=>"Đề xuất nhân sự"};
+    public static string OperationName(string operation)=>operation switch{"contract"=>"Ký / cập nhật hợp đồng","transfer"=>"Điều chuyển / bổ nhiệm","salary"=>"Điều chỉnh lương","leave"=>"Ghi nhận nghỉ việc","leaveRequest"=>"Đề xuất nghỉ phép","discipline"=>"Ghi nhận khen thưởng / kỷ luật",_=>"Đề xuất nhân sự"};
     public static string Stamp(string value)=>DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.None,out var stamp)?stamp.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm"):value;
     static string Display(Field field,string value)=>value==""?"—":Ui.FormatValue(field.Key,value)+(field.Type=="money"?" đ":"");
     public static Grid Changes(string operation,JsonObject data,JsonObject current,JsonObject? original=null){
@@ -157,22 +157,30 @@ internal static class ApprovalPresentation {
         return grid;
     }
     public static string Impact(string operation,JsonObject data,bool pending=true){
-        var lines=new List<string>();var date=S(data,operation=="contract"?"startDate":operation=="discipline"?"eventDate":"effectiveDate");
-        if(date!="")lines.Add((operation=="discipline"?"Ngày xảy ra: ":"Ngày hiệu lực: ")+Ui.FormatValue("date",date)+".");
+        var lines=new List<string>();var date=S(data,operation is "contract" or "leaveRequest"?"startDate":operation=="discipline"?"eventDate":"effectiveDate");
+        if(date!="")lines.Add((operation=="discipline"?"Ngày xảy ra: ":operation=="leaveRequest"?"Từ ngày: ":"Ngày hiệu lực: ")+Ui.FormatValue("date",date)+".");
+        if(operation=="leaveRequest"&&S(data,"days")!="")lines.Add($"Tổng thời gian nghỉ: {S(data,"days")} ngày ({S(data,"leaveType")}).");
         if(S(data,"syncWork")=="Có")lines.Add("Đồng bộ quá trình công tác theo hợp đồng.");
         if(S(data,"syncSalary")=="Có")lines.Add("Ghi lịch sử lương trong cùng nghiệp vụ.");
         if(operation=="leave"&&S(data,"closeContracts")=="Có")lines.Add("Chấm dứt các hợp đồng còn thời hạn từ ngày nghỉ việc.");
-        if(pending)lines.Add("Đề xuất chờ duyệt chưa thay đổi hồ sơ.");lines.Add("Khi áp dụng, các thay đổi công tác/lương có hiệu lực theo ngày được chọn.");return string.Join(" ",lines);
+        if(pending)lines.Add("Đề xuất chờ duyệt chưa thay đổi hồ sơ.");lines.Add("Khi áp dụng, các thay đổi công tác/lương/phép năm được cập nhật đồng bộ.");return string.Join(" ",lines);
     }
 }
 
 internal sealed class WorkflowReviewWindow : Window {
     public bool SubmitForApproval { get; private set; }
-    public WorkflowReviewWindow(string role,string operation,string title,JsonObject data,JsonObject current,JsonObject? original){
+    public WorkflowReviewWindow(string role,string operation,string title,JsonObject data,JsonObject current,JsonObject? original,List<string>? warnings=null){
         Style=(Style)Application.Current.FindResource(typeof(Window));Title="Đối chiếu nghiệp vụ";Width=900;Height=760;MinWidth=700;MinHeight=520;MaxHeight=SystemParameters.WorkArea.Height;MaxWidth=SystemParameters.WorkArea.Width;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Background=Ui.Brush("#F5F7FB");var root=new DockPanel{Margin=new Thickness(24)};Content=root;
         var heading=new StackPanel{Margin=new Thickness(0,0,0,16)};DockPanel.SetDock(heading,Dock.Top);root.Children.Add(heading);
         var caption=Ui.Text(title,22,bold:true);caption.TextWrapping=TextWrapping.Wrap;heading.Children.Add(caption);heading.Children.Add(new TextBlock{Text="Kiểm tra nội dung và ảnh hưởng đến các hồ sơ liên quan trước khi xác nhận.",TextWrapping=TextWrapping.Wrap,Foreground=Ui.Brush("#62718A"),Margin=new Thickness(0,6,0,0)});
+        if(warnings is { Count:>0 }){
+            var warnBox=new Border{Background=Ui.Brush("#FFF5F5"),BorderBrush=Ui.Brush("#F1B8B8"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(14,10,14,10),Margin=new Thickness(0,12,0,0)};
+            var warnStack=new StackPanel();warnBox.Child=warnStack;
+            warnStack.Children.Add(Ui.Text("Cảnh báo liên kết hồ sơ cần kiểm tra trước khi xác nhận:",12,"#A23434",true));
+            foreach(var w in warnings)warnStack.Children.Add(new TextBlock{Text="• "+w,FontSize=12,Foreground=Ui.Brush("#8F2626"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,0)});
+            heading.Children.Add(warnBox);
+        }
         var footer=new StackPanel{Margin=new Thickness(0,16,0,0)};DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
         var modes=new StackPanel{Margin=new Thickness(0,0,0,14)};footer.Children.Add(modes);
         var apply=new RadioButton{Content="Lưu và áp dụng nghiệp vụ",IsChecked=role=="admin",Margin=new Thickness(0,0,0,10),GroupName="WorkflowMode",Visibility=role=="admin"?Visibility.Visible:Visibility.Collapsed};modes.Children.Add(apply);

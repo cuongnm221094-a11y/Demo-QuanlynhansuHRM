@@ -40,9 +40,19 @@ public sealed class HrSnapshot
 
     public List<JsonObject> For(string kind, string id) =>
         byEmployee[kind][id]
-            .OrderByDescending(x => x.S("effectiveDate") == "" ? x.S("startDate") : x.S("effectiveDate"))
+            .OrderByDescending(x => FirstDate(x))
             .ThenByDescending(x => x.S("updatedAt"))
             .ToList();
+
+    static string FirstDate(JsonObject x)
+    {
+        foreach (var k in new[] { "effectiveDate", "startDate", "eventDate", "reviewDate", "assignedDate", "appliedDate", "period" })
+        {
+            var v = x.S(k);
+            if (v != "") return v;
+        }
+        return "";
+    }
 
     public JsonObject DisplayRecord(JsonObject raw) =>
         Domain.Display(raw, store, Data["contracts"], Data["statuses"], ContractsByEmployee, StatusesByEmployee);
@@ -81,6 +91,67 @@ public sealed class HrSnapshot
             : contracts.Count == 0
                 ? "Chưa có hợp đồng"
                 : "Chưa có HĐ hiệu lực";
+
+        // Direct manager display name (for Org Chart & Reporting Line)
+        var managerId = e.S("managerId");
+        if (managerId != "" && FindById(managerId) is JsonObject mgr && mgr.S("kind") == "employees")
+            e["managerName"] = mgr.S("code") + " — " + mgr.S("name");
+        else
+            e["managerName"] = "";
+
+        // Active tax dependents count at Today
+        var today = Domain.Today;
+        var dependentCount = byEmployee["dependents"][id].Count(d =>
+            d.S("isTaxDependent") == "Có"
+            && (d.D("deductionStart") == null || d.D("deductionStart") <= today)
+            && (d.D("deductionEnd") == null || d.D("deductionEnd") >= today));
+        e["dependentCount"] = dependentCount;
+
+        // Annual leave balance derived from joinDate, seniority and approved leaves in current year
+        var leaveQuota = Domain.AnnualLeaveQuota(e.D("joinDate"), e.S("status"), today);
+        decimal leaveUsed = 0m;
+        foreach (var lv in byEmployee["leaves"][id])
+        {
+            var disp = DisplayRecord(lv);
+            if (disp.S("status") == "Đã duyệt" && disp.S("leaveType") == "Phép năm" && disp.D("startDate")?.Year == today.Year)
+                leaveUsed += disp.Num("days");
+        }
+        e["annualLeaveQuota"] = leaveQuota;
+        e["annualLeaveUsed"] = leaveUsed;
+        e["annualLeaveRemaining"] = Math.Max(0m, leaveQuota - leaveUsed);
+
+        // Unreturned company assets
+        e["unreturnedAssetsCount"] = byEmployee["assets"][id].Count(a => a.S("status") is "" or "Đang sử dụng");
+
+        // Latest social insurance state
+        var latestInsurance = For("insurance", id).FirstOrDefault();
+        e["activeInsuranceStatus"] = latestInsurance == null
+            ? "Chưa khai báo"
+            : latestInsurance.S("eventType") + " (" + (latestInsurance.S("status") == "" ? "Chờ thực hiện" : latestInsurance.S("status")) + ")";
+
+        // Profile completeness score (16 essential checkpoints anchored on Employee Core)
+        var checkpoints = new (bool Done, string Label)[]
+        {
+            (e.S("department") != "", "Phòng ban"),
+            (e.S("position") != "", "Vị trí"),
+            (e.S("joinDate") != "", "Ngày vào làm"),
+            (e.S("gender") != "", "Giới tính"),
+            (e.S("birthDate") != "", "Ngày sinh"),
+            (e.S("idNumber") != "", "Số CCCD"),
+            (e.S("idDate") != "", "Ngày cấp CCCD"),
+            (e.S("idExpiryDate") != "", "Hạn CCCD"),
+            (e.S("taxCode") != "", "Mã số thuế"),
+            (e.S("socialInsuranceNo") != "", "Mã số BHXH"),
+            (e.S("phone") != "", "Số điện thoại"),
+            (e.S("workEmail") != "", "Email công việc"),
+            (e.S("address") != "", "Địa chỉ"),
+            (e.S("bankAccount") != "", "Số tài khoản"),
+            (e.S("currentContractId") != "", "Hợp đồng hiệu lực"),
+            (byEmployee["files"][id].Any(), "Tài liệu đính kèm")
+        };
+        var doneCount = checkpoints.Count(c => c.Done);
+        e["profileCompleteness"] = (int)Math.Round(100.0 * doneCount / checkpoints.Length);
+        e["missingSummary"] = string.Join(", ", checkpoints.Where(c => !c.Done).Select(c => c.Label).Take(5));
         return e;
     }
 
@@ -92,7 +163,10 @@ public sealed class HrSnapshot
             foreach (var key in new[]
             {
                 "currentSalary", "baseSalary", "kpi", "allowance", "insuranceSalary",
-                "bankAccount", "bank", "idNumber", "taxCode", "salaryRecordId", "salaryEffectiveDate"
+                "bankAccount", "bank", "idNumber", "idDate", "idExpiryDate", "taxCode",
+                "socialInsuranceNo", "healthInsurancePlace", "salaryRecordId", "salaryEffectiveDate",
+                "dependentCount", "annualLeaveQuota", "annualLeaveUsed", "annualLeaveRemaining",
+                "unreturnedAssetsCount", "activeInsuranceStatus", "profileCompleteness", "missingSummary"
             })
             {
                 x.Remove(key);
@@ -108,8 +182,13 @@ public sealed class HrSnapshot
         return target.S("kind") switch
         {
             "contracts" => "HĐ " + target.S("number"),
-            "discipline" => "Kỷ luật " + target.S("number"),
+            "discipline" => (target.S("recordType") == "Khen thưởng" ? "Khen thưởng " : "Kỷ luật ") + target.S("number"),
             "salary" => "Lương " + target.S("effectiveDate"),
+            "leaves" => "Nghỉ phép " + target.S("startDate"),
+            "assets" => "Tài sản " + target.S("assetCode"),
+            "insurance" => "BHXH " + target.S("effectiveDate"),
+            "training" => "Đào tạo " + target.S("courseName"),
+            "reviews" => "Đánh giá " + target.S("period"),
             _ => "Công tác " + target.S("effectiveDate")
         };
     }
@@ -121,10 +200,12 @@ public sealed class HrSnapshot
         var result = new JsonObject { ["employee"] = Safe(e, privileged) };
         var timeline = new List<JsonObject>();
 
-        foreach (var kind in new[] { "contracts", "statuses", "salary", "discipline", "files" })
-        {
-            if (!privileged && kind is "salary" or "discipline" or "files") continue;
+        var sections = privileged
+            ? new[] { "contracts", "statuses", "salary", "discipline", "files", "dependents", "leaves", "assets", "insurance", "training", "reviews" }
+            : new[] { "contracts", "statuses" };
 
+        foreach (var kind in sections)
+        {
             var records = For(kind, id).Select(x => Safe(DisplayRecord(x), privileged)).ToList();
             if (kind == "files")
             {
@@ -135,26 +216,40 @@ public sealed class HrSnapshot
             }
 
             result[kind] = new JsonArray(records.Select(x => (JsonNode)x).ToArray());
-            if (kind == "files") continue;
+            if (kind is "files" or "dependents" or "assets") continue;
 
             foreach (var x in records)
             {
-                var date = kind == "contracts" ? x.S("startDate") : kind == "discipline" ? x.S("eventDate") : x.S("effectiveDate");
+                var date = kind switch
+                {
+                    "contracts" or "leaves" or "training" => x.S("startDate"),
+                    "discipline" => x.S("eventDate"),
+                    "reviews" => x.S("reviewDate"),
+                    _ => x.S("effectiveDate")
+                };
                 var title = kind switch
                 {
                     "contracts" => x.S("type") + " · " + x.S("number"),
                     "statuses" => x.S("eventType") == "" ? x.S("status") : x.S("eventType"),
                     "salary" => "Điều chỉnh lương",
                     "discipline" => x.S("recordType") == "Khen thưởng" ? "Khen thưởng" : "Kỷ luật / sự cố",
+                    "leaves" => "Nghỉ phép: " + x.S("leaveType") + " (" + x.S("days") + " ngày)",
+                    "insurance" => "BHXH · " + x.S("eventType"),
+                    "training" => "Đào tạo / Chứng chỉ · " + x.S("courseName"),
+                    "reviews" => x.S("reviewType") + " · " + x.S("period"),
                     _ => kind
                 };
-                var detail = kind == "statuses"
-                    ? string.Join(" · ", new[] { x.S("department"), x.S("position"), x.S("reason") }.Where(s => s != ""))
-                    : kind == "discipline"
-                        ? x.S("title")
-                        : kind == "contracts"
-                            ? x.S("state")
-                            : x.S("notes");
+                var detail = kind switch
+                {
+                    "statuses" => string.Join(" · ", new[] { x.S("department"), x.S("position"), x.S("reason") }.Where(s => s != "")),
+                    "discipline" => x.S("title"),
+                    "contracts" => x.S("state"),
+                    "leaves" => string.Join(" · ", new[] { x.S("status"), x.S("reason") }.Where(s => s != "")),
+                    "insurance" => string.Join(" · ", new[] { x.S("status"), x.S("notes") }.Where(s => s != "")),
+                    "training" => string.Join(" · ", new[] { x.S("recordType"), x.S("result"), x.S("certificateNo") }.Where(s => s != "")),
+                    "reviews" => string.Join(" · ", new[] { x.S("rating"), x.S("recommendation") }.Where(s => s != "")),
+                    _ => x.S("notes")
+                };
 
                 timeline.Add(new JsonObject
                 {
@@ -186,6 +281,7 @@ public sealed class HrSnapshot
         decimal totalPayroll = 0m;
 
         int tenureUnder3m = 0, tenure3To12m = 0, tenure1To3y = 0, tenureOver3y = 0;
+        int unreturnedAssetsTotal = 0, pendingLeaveCount = 0;
         var genderCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var contractTypeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
@@ -212,6 +308,22 @@ public sealed class HrSnapshot
             if (e.D("joinDate") is DateOnly joined && joined.Year == currentYear && joined.Month == currentMonth)
                 newHiresThisMonth++;
 
+            if (privileged)
+            {
+                var unreturned = byEmployee["assets"][id].Where(a => a.S("status") is "" or "Đang sử dụng").ToList();
+                unreturnedAssetsTotal += unreturned.Count;
+
+                if (status == "Đã nghỉ")
+                {
+                    foreach (var asset in unreturned)
+                        AddTask(e, "Tài sản chưa thu hồi", $"Nhân sự đã nghỉ chưa trả {asset.S("assetCode")} — {asset.S("assetName")}", asset.S("assignedDate"), asset.S("id"), "assets");
+
+                    var latestIns = For("insurance", id).FirstOrDefault();
+                    if (latestIns != null && latestIns.S("eventType") is "Báo tăng" or "Điều chỉnh mức đóng")
+                        AddTask(e, "Cần báo giảm BHXH", "Nhân sự đã nghỉ nhưng chưa ghi nhận báo giảm BHXH", latestIns.S("effectiveDate"), latestIns.S("id"), "insurance");
+                }
+            }
+
             if (status == "Đã nghỉ")
             {
                 var leftStatus = For("statuses", id).FirstOrDefault(s => s.S("status") == "Đã nghỉ" && s.D("effectiveDate") is DateOnly ld && ld.Year == currentYear && ld.Month == currentMonth);
@@ -232,7 +344,6 @@ public sealed class HrSnapshot
                 });
             }
 
-            // AMIS-style workforce structure: gender, seniority, contract type, and payroll fund
             var gender = e.S("gender") is "" ? "Chưa khai báo" : e.S("gender");
             genderCounts[gender] = genderCounts.GetValueOrDefault(gender) + 1;
 
@@ -249,6 +360,32 @@ public sealed class HrSnapshot
 
             if (privileged && decimal.TryParse(e.S("currentSalary"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var sal) && sal > 0)
                 totalPayroll += sal;
+
+            if (privileged)
+            {
+                // CCCD expiry alert
+                if (e.D("idExpiryDate") is DateOnly idExp && idExp.DayNumber - today.DayNumber <= warn)
+                    AddTask(e, "CCCD sắp hết hạn", idExp < today ? "CCCD đã quá hạn, cần cập nhật lại" : "CCCD sắp hết hạn sử dụng", e.S("idExpiryDate"), "", "overview");
+
+                // Dependent tax deduction expiry alert
+                foreach (var dep in byEmployee["dependents"][id].Where(d => d.S("isTaxDependent") == "Có" && d.D("deductionEnd") is DateOnly de && de.DayNumber - today.DayNumber <= warn && de.DayNumber - today.DayNumber >= -30))
+                    AddTask(e, "Phụ thuộc sắp hết hạn", $"Giảm trừ gia cảnh cho {dep.S("fullName")} sắp kết thúc", dep.S("deductionEnd"), dep.S("id"), "dependents");
+
+                // Certificate / training expiry alert
+                foreach (var tr in byEmployee["training"][id].Where(t => t.D("expiryDate") is DateOnly te && te.DayNumber - today.DayNumber <= warn))
+                    AddTask(e, "Chứng chỉ sắp hết hạn", $"Chứng chỉ {tr.S("courseName")} sắp hết hiệu lực", tr.S("expiryDate"), tr.S("id"), "training");
+
+                // Pending BHXH procedures
+                foreach (var ins in byEmployee["insurance"][id].Where(i => i.S("status") is not "Hoàn tất"))
+                    AddTask(e, "BHXH cần xử lý", $"{ins.S("eventType")} · {ins.S("status")}", ins.S("effectiveDate"), ins.S("id"), "insurance");
+
+                // Pending leave requests
+                foreach (var lv in byEmployee["leaves"][id].Where(l => l.S("status") == "Chờ duyệt"))
+                {
+                    pendingLeaveCount++;
+                    AddTask(e, "Đơn nghỉ phép chờ duyệt", $"{lv.S("leaveType")} ({lv.S("days")} ngày)", lv.S("startDate"), lv.S("id"), "leaves");
+                }
+            }
 
             if (status is not ("Đang làm" or "Thử việc")) continue;
 
@@ -276,7 +413,7 @@ public sealed class HrSnapshot
                 AddTask(e, "Chồng lấn hợp đồng", "Có nhiều hợp đồng cùng hiệu lực", "", current[0].S("id"), "contracts");
 
             if (status == "Thử việc" && e.D("probationEnd") is DateOnly end && end.DayNumber - today.DayNumber <= warn)
-                AddTask(e, "Kết thúc thử việc", "Đánh giá / tiếp nhận chính thức", end.ToString("yyyy-MM-dd"), "", "statuses");
+                AddTask(e, "Kết thúc thử việc", "Đánh giá / tiếp nhận chính thức", end.ToString("yyyy-MM-dd"), "", "reviews");
 
             if (privileged)
             {
@@ -305,6 +442,8 @@ public sealed class HrSnapshot
             new JsonObject { ["name"] = "1 – 3 năm", ["count"] = tenure1To3y },
             new JsonObject { ["name"] = "Trên 3 năm", ["count"] = tenureOver3y });
 
+        var activeCandidates = Data["candidates"].Count(c => c.S("stage") is not ("Đã nhận việc" or "Không đạt" or "Ứng viên từ chối"));
+
         var dashboard = new JsonObject
         {
             ["total"] = employees.Count,
@@ -323,7 +462,13 @@ public sealed class HrSnapshot
             ["tasks"] = new JsonArray(tasks.Select(x => (JsonNode)x).ToArray())
         };
 
-        if (privileged) dashboard["totalPayroll"] = totalPayroll;
+        if (privileged)
+        {
+            dashboard["totalPayroll"] = totalPayroll;
+            dashboard["activeCandidatesCount"] = activeCandidates;
+            dashboard["unreturnedAssetsTotal"] = unreturnedAssetsTotal;
+            dashboard["pendingLeaveCount"] = pendingLeaveCount;
+        }
         return dashboard;
     }
 }
@@ -468,7 +613,7 @@ public static class HrWorkspace
     internal static WorkflowPlan PrepareWorkflow(JsonObject input, Store db, string? requestHash = null)
     {
         var operation = input.S("operation");
-        if (operation is not ("contract" or "transfer" or "salary" or "leave" or "discipline"))
+        if (operation is not ("contract" or "transfer" or "salary" or "leave" or "discipline" or "leaveRequest"))
             throw new WorkflowException("Nghiệp vụ không hợp lệ.");
         if (!Guid.TryParse(input.S("requestId"), out _))
             throw new WorkflowException("Thiếu mã yêu cầu hợp lệ.");
@@ -486,7 +631,7 @@ public static class HrWorkspace
         var assignmentError = HrOperations.ValidateAssignment(data, db, employeeBefore);
         if (assignmentError != null) throw new WorkflowException(assignmentError);
 
-        var date = operation == "contract"
+        var date = operation is "contract" or "leaveRequest"
             ? data.S("startDate")
             : operation == "discipline"
                 ? data.S("eventDate")
@@ -642,6 +787,39 @@ public static class HrWorkspace
         else if (operation == "salary")
         {
             AddSalary("");
+        }
+        else if (operation == "leaveRequest")
+        {
+            var leaveId = data.S("id");
+            var old = leaveId == "" ? null : db.Record(leaveId);
+            if (old != null && old.S("version") != data.S("version"))
+                throw new WorkflowException("Đơn nghỉ phép vừa thay đổi. Tải lại trước khi lưu.", 409);
+
+            var body = Copy("leaveType", "startDate", "endDate", "days", "paid", "reason", "notes");
+            if (body.S("leaveType") == "") body["leaveType"] = "Phép năm";
+            if (body.S("paid") == "") body["paid"] = body.S("leaveType") == "Nghỉ không lương" ? "Không" : "Có";
+            if (body.D("startDate") is DateOnly ls && body.D("endDate") is DateOnly le && body.S("days") == "")
+                body["days"] = Domain.CountWorkingDays(ls, le).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            body["status"] = "Đã duyệt";
+
+            if (body.S("leaveType") == "Phép năm" && body.D("startDate") is DateOnly reqStart)
+            {
+                var quota = Domain.AnnualLeaveQuota(employeeBefore.D("joinDate"), employeeBefore.S("status"), Domain.Today);
+                decimal used = 0m;
+                foreach (var existing in db.RecordsForEmployee("leaves", employeeId))
+                {
+                    if (existing.S("id") == leaveId) continue;
+                    if (existing.S("status") is "" or "Đã duyệt" && existing.S("leaveType") == "Phép năm" && existing.D("startDate")?.Year == reqStart.Year)
+                        used += existing.Num("days");
+                }
+                var requested = body.Num("days");
+                if (quota <= 0m)
+                    throw new WorkflowException("Nhân sự chưa đủ điều kiện hưởng phép năm (đang thử việc, đã nghỉ hoặc chưa có ngày vào làm).");
+                if (used + requested > quota)
+                    throw new WorkflowException($"Số ngày phép năm vượt quỹ còn lại ({Math.Max(0m, quota - used):0.#} / {quota:0.#} ngày).");
+            }
+
+            Prepare("leaves", body, leaveId == "" ? null : leaveId);
         }
         else
         {

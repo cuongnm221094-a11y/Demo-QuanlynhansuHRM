@@ -15,7 +15,7 @@ public partial class MainWindow {
     Border analytics=new();
     TextBlock listTitle=new(),resultCount=new(),emptyLabel=new(),breadcrumb=new();
     StackPanel emptyState=new();
-    Button addButton=new(),editButton=new(),importButton=new(),exportButton=new(),reportButton=new(),downloadButton=new();
+    Button addButton=new(),editButton=new(),importButton=new(),exportButton=new(),reportButton=new(),downloadButton=new(),convertButton=new();
     Button distributionButton=new();
     CheckBox contractColumns=new();
     bool showDistribution;
@@ -60,9 +60,10 @@ public partial class MainWindow {
             var t=Ui.Text(label,11,Ui.RailMuted,true);t.Margin=new Thickness(9,12,0,5);links.Children.Add(t);
             foreach(var page in pages){var button=NavButton(page,Schema.Names[page],async()=>await Guard(()=>Load(page)));navigation[page]=button;links.Children.Add(button);}
         }
-        Group("Nhân sự","dashboard","employees","organization");
+        if(role=="viewer")Group("Nhân sự","dashboard","employees","organization");
+        else Group("Nhân sự","dashboard","employees","organization","candidates");
         if(role=="viewer")Group("Nghiệp vụ","contracts","statuses");
-        else Group("Nghiệp vụ","contracts","statuses","discipline","salary","files","approvals","tasks");
+        else Group("Nghiệp vụ","contracts","statuses","leaves","discipline","salary","payroll","insurance","dependents","assets","training","reviews","files","approvals","tasks");
         if(role=="admin"){
             Group("Quản trị","users","audit");
             links.Children.Add(NavButton("rules","Quy tắc tính",async()=>await Guard(async()=>{var f=new EditWindow("rules",rules,[],rules){Owner=this};if(f.ShowDialog()==true){await Api("rules",System.Net.Http.HttpMethod.Put,f.Result);rules=(await Api("rules")).AsObject();}})));
@@ -92,6 +93,7 @@ public partial class MainWindow {
         var listHead=new DockPanel{Margin=new Thickness(18,13,12,0)};DockPanel.SetDock(listHead,Dock.Top);listPanel.Children.Add(listHead);
         toolbar=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(toolbar,Dock.Right);listHead.Children.Add(toolbar);
         editButton=Button("Mở chi tiết",async()=>await Guard(()=>Edit(Selected()??throw new Exception("Chọn một dòng để mở chi tiết."))));toolbar.Children.Add(editButton);
+        convertButton=Button("✓  Tiếp nhận thành NV",async()=>await Guard(ConvertSelectedCandidate),true);toolbar.Children.Add(convertButton);
         reportButton=Button("↑  Báo cáo tổng hợp",async()=>await Guard(ExportSummaryReport));toolbar.Children.Add(reportButton);
         importButton=Button("↓  Nhập Excel",async()=>await Guard(Import));toolbar.Children.Add(importButton);exportButton=Button("↑  Xuất Excel",async()=>await Guard(Export));toolbar.Children.Add(exportButton);downloadButton=Button("Tải tài liệu",async()=>await Guard(Download));toolbar.Children.Add(downloadButton);
         foreach(Button b in toolbar.Children){b.FontSize=12;b.Padding=new Thickness(12,7,12,7);}
@@ -129,10 +131,21 @@ public partial class MainWindow {
         return null;
     }
     Button NavButton(string key,string label,Action action){
-        var glyph=key switch{"dashboard"=>"\uE80F","employees"=>"\uE716","contracts"=>"\uE8A5","statuses"=>"\uE8AB","discipline"=>"\uE7BA","salary"=>"\uE8D4","files"=>"\uE8B7","approvals"=>"\uE73E","tasks"=>"\uE9D5","organization"=>"\uE8D4","users"=>"\uE77B","audit"=>"\uE81C","rules"=>"\uE713","restore"=>"\uE777",_=>"\uE74E"};
-        var title=key switch{"dashboard"=>"Tổng quan","employees"=>"Nhân viên","statuses"=>"Công tác","contracts"=>"Hợp đồng","discipline"=>"Khen thưởng / Kỷ luật","approvals"=>"Phê duyệt","organization"=>"Tổ chức",_=>label};
-        var row=new StackPanel{Orientation=Orientation.Horizontal};var icon=Ui.Icon(glyph,15,Ui.RailMuted);icon.Margin=new Thickness(0,0,9,0);row.Children.Add(icon);row.Children.Add(Ui.Text(title,12,Ui.RailText));
-        var button=Button("",action);button.Content=row;button.Tag=key;button.Margin=new Thickness(0,0,0,2);button.Padding=new Thickness(9,6,9,6);button.MinHeight=32;button.HorizontalContentAlignment=HorizontalAlignment.Left;button.BorderThickness=new Thickness(0);button.Background=Brushes.Transparent;AutomationProperties.SetName(button,title);return button;
+        var glyph=key switch{
+            "dashboard"=>"\uE80F","employees"=>"\uE716","candidates"=>"\uE8FA","contracts"=>"\uE8A5","statuses"=>"\uE8AB",
+            "leaves"=>"\uE787","discipline"=>"\uE7BA","salary"=>"\uE8D4","payroll"=>"\uE8EF","insurance"=>"\uE72E",
+            "dependents"=>"\uE902","assets"=>"\uE7F8","training"=>"\uE7BE","reviews"=>"\uE734",
+            "files"=>"\uE8B7","approvals"=>"\uE73E","tasks"=>"\uE9D5","organization"=>"\uE902",
+            "users"=>"\uE77B","audit"=>"\uE81C","rules"=>"\uE713","restore"=>"\uE777",_=>"\uE74E"
+        };
+        var title=key switch{
+            "dashboard"=>"Tổng quan","employees"=>"Nhân viên","candidates"=>"Tuyển dụng","statuses"=>"Công tác",
+            "contracts"=>"Hợp đồng","leaves"=>"Nghỉ phép","discipline"=>"Khen thưởng / KL","salary"=>"Lương",
+            "payroll"=>"Bảng lương","insurance"=>"Bảo hiểm XH","dependents"=>"Người thân","assets"=>"Tài sản",
+            "training"=>"Đào tạo","reviews"=>"Đánh giá","approvals"=>"Phê duyệt","organization"=>"Tổ chức",_=>label
+        };
+        var row=new StackPanel{Orientation=Orientation.Horizontal};var icon=Ui.Icon(glyph,14,Ui.RailMuted);icon.Margin=new Thickness(0,0,9,0);row.Children.Add(icon);row.Children.Add(Ui.Text(title,12,Ui.RailText));
+        var button=Button("",action);button.Content=row;button.Tag=key;button.Margin=new Thickness(0,0,0,1);button.Padding=new Thickness(9,5,9,5);button.MinHeight=30;button.HorizontalContentAlignment=HorizontalAlignment.Left;button.BorderThickness=new Thickness(0);button.Background=Brushes.Transparent;AutomationProperties.SetName(button,title);return button;
     }
     void UpdateNavigation(){foreach(var (key,b)in navigation){var active=key==kind;b.Background=active?Ui.Brush(Ui.RailActive):Brushes.Transparent;if(b.Content is StackPanel panel)foreach(TextBlock text in panel.Children){text.Foreground=Ui.Brush(active?"#B9F4E5":Ui.RailText);text.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;}}breadcrumb.Text="Nhân sự  /  "+(kind=="dashboard"?"Tổng quan":Schema.Names[kind]);}
     void UpdateAnalyticsVisibility(){
@@ -144,11 +157,24 @@ public partial class MainWindow {
     }
     void SetPageActions(){
         UpdateNavigation();UpdateAnalyticsVisibility();addButton.Visibility=role=="viewer"||kind=="audit"?Visibility.Collapsed:Visibility.Visible;
-        addButton.Content=kind switch{"employees" or "dashboard"=>"+  Thêm nhân viên","contracts"=>"+  Lập hợp đồng","statuses"=>"+  Thay đổi công tác","salary"=>"+  Điều chỉnh lương","discipline"=>"+  Khen thưởng / Kỷ luật","files"=>"+  Thêm tài liệu",_=>"+  Thêm tài khoản"};
-        toolbar.Visibility=Visibility.Visible;editButton.Visibility=kind is "dashboard" or "employees"||IsEmployeeModule(kind)?Visibility.Collapsed:Visibility.Visible;reportButton.Visibility=kind=="dashboard"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;importButton.Visibility=kind=="employees"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;exportButton.Visibility=role!="viewer"?Visibility.Visible:Visibility.Collapsed;downloadButton.Visibility=kind=="files"?Visibility.Visible:Visibility.Collapsed;departmentFilter.Visibility=kind is "users" or "audit"?Visibility.Collapsed:Visibility.Visible;
+        addButton.Content=kind switch{
+            "employees" or "dashboard"=>"+  Thêm nhân viên","candidates"=>"+  Thêm ứng viên","contracts"=>"+  Lập hợp đồng",
+            "statuses"=>"+  Thay đổi công tác","leaves"=>"+  Đăng ký nghỉ phép","salary"=>"+  Điều chỉnh lương",
+            "discipline"=>"+  Khen thưởng / Kỷ luật","dependents"=>"+  Thêm người thân","insurance"=>"+  Ghi nhận BHXH",
+            "assets"=>"+  Cấp phát tài sản","training"=>"+  Thêm đào tạo","reviews"=>"+  Lập đánh giá",
+            "files"=>"+  Thêm tài liệu",_=>"+  Thêm tài khoản"
+        };
+        toolbar.Visibility=Visibility.Visible;
+        editButton.Visibility=kind is "dashboard" or "employees"||IsEmployeeModule(kind)?Visibility.Collapsed:Visibility.Visible;
+        convertButton.Visibility=kind=="candidates"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
+        reportButton.Visibility=kind=="dashboard"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
+        importButton.Visibility=kind=="employees"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
+        exportButton.Visibility=role!="viewer"?Visibility.Visible:Visibility.Collapsed;
+        downloadButton.Visibility=kind=="files"?Visibility.Visible:Visibility.Collapsed;
+        departmentFilter.Visibility=kind is "users" or "audit"?Visibility.Collapsed:Visibility.Visible;
         distributionButton.Visibility=kind=="dashboard"?Visibility.Visible:Visibility.Collapsed;
         editButton.Content=kind=="employees"?"Mở hồ sơ":"Mở chi tiết";
-        listTitle.Text=kind=="dashboard"?"Hàng đợi công việc":"Danh sách "+(kind=="employees"?"nhân viên":kind=="contracts"?"hợp đồng":kind=="users"?"tài khoản":"bản ghi");
+        listTitle.Text=kind=="dashboard"?"Hàng đợi công việc":"Danh sách "+(kind=="employees"?"nhân viên":kind=="contracts"?"hợp đồng":kind=="candidates"?"ứng viên":kind=="users"?"tài khoản":"bản ghi");
         ConfigureEmployeeView();
     }
     void UpdateResultSummary(int count){emptyState.Visibility=count==0?Visibility.Visible:Visibility.Collapsed;emptyLabel.Text=kind=="dashboard"&&rows.Count==0?"Không có nhắc việc cần xử lý":rows.Count==0?"Chưa có dữ liệu":"Không tìm thấy kết quả";resultCount.Text=$"Hiển thị {count:N0} / {rows.Count:N0} bản ghi"+(loadedAt==""?"":"  ·  Cập nhật "+loadedAt);}
