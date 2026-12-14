@@ -331,7 +331,7 @@ internal static class Program {
         DocumentTemplates.WriteContractDocument(ctDocx,empObj,contractObj,"Demo Quản lý nhân sự",docx:true);
         DocumentTemplates.WriteContractDocument(ctHtml,empObj,contractObj,"Demo Quản lý nhân sự",docx:false);
         VerifyDocx(ctDocx,"LOCAL-HD","contract .docx");
-        Check(File.ReadAllText(ctHtml).Contains("Nguyễn Nhân Sự"),"contract HTML contains employee name");
+        Check(WebUtility.HtmlDecode(File.ReadAllText(ctHtml)).Contains("Nguyễn Nhân Sự"),"contract HTML contains employee name");
 
         var decDocx=Path.Combine(folder,"quyet-dinh-luong.docx");
         DocumentTemplates.WriteDecisionDocument(decDocx,"salary",empObj,salaryObj,"Demo Quản lý nhân sự",docx:true);
@@ -343,7 +343,8 @@ internal static class Program {
 
         var slipHtml=Path.Combine(folder,"phieu-luong.html");
         DocumentTemplates.WritePayslipHtml(slipHtml,empPayRow,"Demo Quản lý nhân sự");
-        Check(File.ReadAllText(slipHtml).Contains(period)&&File.ReadAllText(slipHtml).Contains("THỰC LĨNH"),"payslip HTML renders period and net pay");
+        var slipText=WebUtility.HtmlDecode(File.ReadAllText(slipHtml));
+        Check(slipText.Contains(period)&&slipText.Contains("THỰC LĨNH"),"payslip HTML renders period and net pay");
 
         var dossierXlsx=Path.Combine(folder,"ho-so-day-du.xlsx");
         var dossierHtml=Path.Combine(folder,"so-yeu-ly-lich.html");
@@ -355,7 +356,8 @@ internal static class Program {
             foreach(var sheetName in new[]{"Nghỉ phép","Người thân","Bảo hiểm xã hội","Tài sản","Đào tạo Chứng chỉ","Đánh giá"})
                 Check(wbXml.Contains(sheetName,StringComparison.Ordinal),$"full dossier Excel includes {sheetName} sheet");
         }
-        Check(File.ReadAllText(dossierHtml).Contains("Laptop Dell Latitude")&&File.ReadAllText(dossierHtml).Contains("Nguyễn Con Nhỏ"),
+        var dossierText=WebUtility.HtmlDecode(File.ReadAllText(dossierHtml));
+        Check(dossierText.Contains("Laptop Dell Latitude")&&dossierText.Contains("Nguyễn Con Nhỏ"),
             "printable HTML dossier includes v4.0 satellite sections");
     }
 
