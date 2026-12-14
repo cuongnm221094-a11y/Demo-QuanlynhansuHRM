@@ -49,21 +49,30 @@ public partial class MainWindow {
     }
 
     void ApplyBranding(){
+        Ui.AppName=preferences.AppName;
+        GoogleConnection.AppName=preferences.AppName;
         Title=preferences.AppName+" "+typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
-        Icon=ClientPreferences.LogoImage(preferences.Logo);
+        var resolvedIcon=(ImageSource?)ClientPreferences.LogoImage(preferences.Logo)??ClientPreferences.DefaultIcon();
+        Ui.AppIcon=resolvedIcon;
+        Icon=resolvedIcon;
         shellBrand.Child=BrandLine(preferences,28,14,Ui.Ink);
+        if(kind.Length>0)breadcrumb.Text=preferences.AppName+"  /  "+(kind=="dashboard"?"Tổng quan điều hành":Schema.Names.GetValueOrDefault(kind,kind));
     }
 
     static DockPanel BrandLine(ClientPreferences value,double logoSize,double fontSize,string color){
         var line=new DockPanel();
-        var image=ClientPreferences.LogoImage(value.Logo);
+        var custom=ClientPreferences.LogoImage(value.Logo);
+        var image=(ImageSource?)custom??ClientPreferences.DefaultIcon();
         var mark=new Border{
             Width=logoSize,Height=logoSize,CornerRadius=new CornerRadius(8),Margin=new Thickness(0,0,9,0),
-            Background=image==null?(Brush)Ui.Gradient("#2563EB","#0EA5E9",135):Ui.Brush("#FFFFFF"),
-            Padding=image==null?new Thickness(0):new Thickness(3)
+            Background=custom!=null?Ui.Brush("#FFFFFF"):image!=null?Brushes.Transparent:(Brush)Ui.Gradient("#2563EB","#0EA5E9",135),
+            Padding=custom!=null?new Thickness(3):new Thickness(0)
         };
-        if(image!=null)mark.Child=new Image{Source=image,Stretch=Stretch.Uniform};
-        else{
+        if(image!=null){
+            var img=new Image{Source=image,Stretch=Stretch.Uniform};
+            RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.HighQuality);
+            mark.Child=img;
+        }else{
             var initial=Ui.Text(System.Globalization.StringInfo.GetNextTextElement(value.AppName),logoSize*.52,"#FFFFFF",true);
             initial.HorizontalAlignment=HorizontalAlignment.Center;
             mark.Child=initial;

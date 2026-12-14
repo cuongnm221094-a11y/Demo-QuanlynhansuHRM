@@ -54,6 +54,26 @@ internal sealed record ClientPreferences(string AppName=ClientPreferences.Defaul
         return normalized.ToArray();
     }
 
+    static BitmapSource? defaultIcon;
+
+    public static BitmapSource? DefaultIcon(){
+        if(defaultIcon!=null)return defaultIcon;
+        try{
+            using var stream=typeof(ClientPreferences).Assembly.GetManifestResourceStream("BaoLai.Client.app.ico");
+            if(stream==null)return null;
+            using var buffer=new MemoryStream();
+            stream.CopyTo(buffer);
+            buffer.Position=0;
+            var decoder=new IconBitmapDecoder(buffer,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+            var best=decoder.Frames.OrderByDescending(f=>f.PixelWidth).FirstOrDefault();
+            if(best==null)return null;
+            var cached=new CachedBitmap(best,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+            cached.Freeze();
+            defaultIcon=cached;
+            return defaultIcon;
+        }catch(FormatException){return null;}catch(IOException){return null;}catch(NotSupportedException){return null;}
+    }
+
     public static BitmapImage? LogoImage(byte[]? bytes){
         if(bytes==null)return null;
         try{

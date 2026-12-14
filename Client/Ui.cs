@@ -9,15 +9,21 @@ using System.Windows.Shapes;
 namespace BaoLai.Client;
 
 internal static class Ui {
-    // Signature MISA AMIS HRM Design Tokens (Crisp White + AMIS Royal Blue #2563EB + Light Sidebar)
+    public static string AppName { get; set; } = ClientPreferences.DefaultName;
+    static ImageSource? appIcon;
+    public static ImageSource? AppIcon {
+        get => appIcon ?? ClientPreferences.DefaultIcon();
+        set => appIcon = value;
+    }
+
     public const string Ink = "#1F2937",
         Muted = "#64748B",
         Accent = "#2563EB",
         AccentDark = "#1D4ED8",
-        Mint = "#EBF3FF",         // Soft AMIS blue tint (kept name for compatibility across modules)
+        Mint = "#EBF3FF",         // Soft primary blue tint (kept name for compatibility across modules)
         Canvas = "#F1F4F9",       // Airy cool-gray workspace surface
         Line = "#E5E7EB",         // Hairline neutral border
-        Rail = "#FFFFFF",         // Crisp white MISA AMIS left navigation
+        Rail = "#FFFFFF",         // Crisp white left navigation
         RailActive = "#EBF3FF",   // Active nav pill fill
         RailHover = "#F4F7FC",    // Hover nav fill
         RailText = "#1F2937",     // Dark slate nav label on white rail

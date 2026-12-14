@@ -33,7 +33,7 @@ public sealed class OrganizationWindow : Window {
         this.role=role;this.api=api;this.openDepartment=openDepartment;this.openEmployee=openEmployee;
         Style=(Style)Application.Current.FindResource(typeof(Window));Title="Cơ cấu tổ chức & sơ đồ nhân sự";
         Width=1240;Height=830;MinWidth=960;MinHeight=600;MaxWidth=SystemParameters.WorkArea.Width;MaxHeight=SystemParameters.WorkArea.Height;
-        Background=Ui.Brush(Ui.Canvas);WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Background=Ui.Brush(Ui.Canvas);WindowStartupLocation=WindowStartupLocation.CenterOwner;Icon=Ui.AppIcon;
         var shell=new DockPanel{Background=Ui.Brush(Ui.Canvas)};Content=shell;
         var topBanner=new Border{Background=Brushes.White,BorderBrush=Ui.Brush(Ui.Line),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(22,14,22,12),Effect=Ui.SoftShadow(10,1,0.04)};
         DockPanel.SetDock(topBanner,Dock.Top);shell.Children.Add(topBanner);
@@ -44,7 +44,7 @@ public sealed class OrganizationWindow : Window {
         if(role=="admin")topActions.Children.Add(Button("Chuẩn hóa từ hồ sơ",Adopt,true));
         var modIcon=Ui.IconBadge("\uE902","#4F46E5","#EEF2FF",40,18,11);modIcon.Margin=new Thickness(0,0,12,0);DockPanel.SetDock(modIcon,Dock.Left);titleRow.Children.Add(modIcon);
         var titleStack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};titleRow.Children.Add(titleStack);
-        titleStack.Children.Add(Ui.Text("AMIS TỔ CHỨC  /  PHÒNG BAN · VỊ TRÍ · SƠ ĐỒ ORG CHART",10,"#4F46E5",true));
+        titleStack.Children.Add(Ui.Text($"{Ui.AppName.ToUpperInvariant()}  /  PHÒNG BAN · VỊ TRÍ · SƠ ĐỒ TỔ CHỨC",10,"#4F46E5",true));
         titleStack.Children.Add(Ui.Text("Cơ cấu tổ chức & Sơ đồ Org Chart",20,Ui.Ink,true));
         titleStack.Children.Add(new TextBlock{Text="Dùng chung phòng ban, vị trí công việc và tuyến báo cáo quản lý trực tiếp từ hồ sơ nhân sự gốc.",Foreground=Ui.Brush(Ui.Muted),FontSize=11.5,Margin=new Thickness(0,2,0,0),TextWrapping=TextWrapping.Wrap});
         header.Children.Add(feedback);
@@ -222,7 +222,7 @@ public sealed class OrganizationWindow : Window {
         var body=(JsonObject)entry.DeepClone();body["active"]=!active;await api("organization/"+kind,HttpMethod.Post,body);await Reload();Message("Đã cập nhật trạng thái danh mục.");
     }
     async Task EditEntry(string kind,JsonObject? entry){
-        if(role!="admin")return;var isDepartment=kind=="departments";var dialog=new Window{Owner=this,Title=(entry==null?"Thêm ":"Sửa ")+(isDepartment?"phòng ban":"vị trí công việc"),Width=580,Height=isDepartment?560:510,MinHeight=460,MinWidth=500,WindowStartupLocation=WindowStartupLocation.CenterOwner,Style=(Style)Application.Current.FindResource(typeof(Window))};
+        if(role!="admin")return;var isDepartment=kind=="departments";var dialog=new Window{Owner=this,Title=(entry==null?"Thêm ":"Sửa ")+(isDepartment?"phòng ban":"vị trí công việc"),Icon=Ui.AppIcon,Width=580,Height=isDepartment?560:510,MinHeight=460,MinWidth=500,WindowStartupLocation=WindowStartupLocation.CenterOwner,Style=(Style)Application.Current.FindResource(typeof(Window))};
         var root=new DockPanel{Margin=new Thickness(24)};dialog.Content=root;var footer=new StackPanel{Margin=new Thickness(0,12,0,0)};DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);var error=new TextBlock{Foreground=Ui.Brush("#B42318"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,10)};footer.Children.Add(error);var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};footer.Children.Add(buttons);
         var cancel=new Button{Content="Hủy",IsCancel=true,MinWidth=90};cancel.Click+=(_,_)=>dialog.Close();buttons.Children.Add(cancel);var save=new Button{Content="Lưu danh mục",IsDefault=true,MinWidth=130,Background=Ui.Brush(Ui.Accent),Foreground=Brushes.White};buttons.Children.Add(save);
         var panel=new StackPanel();root.Children.Add(new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});panel.Children.Add(Ui.Text(dialog.Title,23,bold:true));var note=Ui.Text("Tên đã dùng trong hồ sơ được bảo vệ để giữ liên kết dữ liệu.",11,"#62718A");note.TextWrapping=TextWrapping.Wrap;note.Margin=new Thickness(0,7,0,20);panel.Children.Add(note);

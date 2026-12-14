@@ -41,7 +41,7 @@ internal sealed class EmployeeImportWindow : Window {
         Title="Nhập hồ sơ nhân sự từ Excel";Width=1130;Height=690;
         MinWidth=Math.Min(820,SystemParameters.WorkArea.Width);MinHeight=Math.Min(480,SystemParameters.WorkArea.Height);
         MaxHeight=SystemParameters.WorkArea.Height;MaxWidth=SystemParameters.WorkArea.Width;
-        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;Icon=Ui.AppIcon;
         Closing+=(_,e)=>{if(busy)e.Cancel=true;};
 
         var shell=new DockPanel{Background=Ui.Brush(Ui.Canvas)};Content=shell;
@@ -51,7 +51,7 @@ internal sealed class EmployeeImportWindow : Window {
         var titleDock=new DockPanel{Margin=new Thickness(0,0,0,10)};head.Children.Add(titleDock);
         var modIcon=Ui.IconBadge("\uE896","#059669","#ECFDF5",40,18,11);modIcon.Margin=new Thickness(0,0,12,0);DockPanel.SetDock(modIcon,Dock.Left);titleDock.Children.Add(modIcon);
         var titleStack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};titleDock.Children.Add(titleStack);
-        titleStack.Children.Add(Ui.Text("AMIS NHÂN SỰ  /  NHẬP KHẨU DỮ LIỆU EXCEL",10,"#059669",true));
+        titleStack.Children.Add(Ui.Text($"{Ui.AppName.ToUpperInvariant()}  /  NHẬP KHẨU DỮ LIỆU EXCEL",10,"#059669",true));
         titleStack.Children.Add(Ui.Text("Nhập hồ sơ nhân sự từ Excel",20,Ui.Ink,true));
         titleStack.Children.Add(Ui.Text("Nhập các dòng hợp lệ và xuất riêng hồ sơ cần sửa. Mã nhân viên và họ tên là hai trường bắt buộc.",11.5,Ui.Muted));
         var options=new WrapPanel();head.Children.Add(options);

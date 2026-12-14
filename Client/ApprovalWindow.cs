@@ -32,7 +32,7 @@ public sealed class ApprovalWindow : Window {
     public ApprovalWindow(string userRole,Func<string,HttpMethod?,JsonNode?,Task<JsonNode>> request,
         Func<string,string,Task>? openEmployee=null,string? employeeId=null,string? selectedApprovalId=null){
         role=userRole;api=request;this.openEmployee=openEmployee;this.employeeId=employeeId;selectId=selectedApprovalId;
-        Style=(Style)Application.Current.FindResource(typeof(Window));Title="Đề xuất & phê duyệt";
+        Style=(Style)Application.Current.FindResource(typeof(Window));Title="Đề xuất & phê duyệt";Icon=Ui.AppIcon;
         Width=1260;Height=850;MinWidth=980;MinHeight=620;MaxHeight=Math.Max(620,SystemParameters.WorkArea.Height-30);
         WindowStartupLocation=WindowStartupLocation.CenterOwner;Background=Ui.Brush(Ui.Canvas);
         var shell=new DockPanel{Background=Ui.Brush(Ui.Canvas)};Content=shell;
@@ -43,7 +43,7 @@ public sealed class ApprovalWindow : Window {
         var refresh=Button("↻  Làm mới",async()=>await Reload());refresh.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(refresh,Dock.Right);heading.Children.Add(refresh);
         var modIcon=Ui.IconBadge("\uE73E","#E11D48","#FFF1F2",40,18,11);modIcon.Margin=new Thickness(0,0,12,0);DockPanel.SetDock(modIcon,Dock.Left);heading.Children.Add(modIcon);
         var titleStack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};heading.Children.Add(titleStack);
-        titleStack.Children.Add(Ui.Text("AMIS PHÊ DUYỆT  /  QUY TRÌNH 2 LỚP",10,"#E11D48",true));
+        titleStack.Children.Add(Ui.Text($"{Ui.AppName.ToUpperInvariant()}  /  PHÊ DUYỆT · QUY TRÌNH 2 LỚP",10,"#E11D48",true));
         titleStack.Children.Add(Ui.Text("Đề xuất & phê duyệt",20,Ui.Ink,true));
         titleStack.Children.Add(new TextBlock{Text=role=="admin"?"Đối chiếu nội dung đề xuất với hồ sơ trước khi áp dụng các nghiệp vụ liên kết.":"Theo dõi đề xuất của bạn. Hồ sơ chỉ thay đổi khi quản trị viên phê duyệt và đến ngày hiệu lực.",Foreground=Ui.Brush(Ui.Muted),FontSize=11.5,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,0)});
         top.Children.Add(feedback);

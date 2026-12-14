@@ -61,7 +61,7 @@ public partial class MainWindow:Window {
         }),true));
         AddLoginActions(panel);
     }
-    void InstallClient(){var source=Environment.ProcessPath??throw new Exception("Không xác định được file chương trình.");var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","DemoQuanLyNhanSu");Directory.CreateDirectory(folder);var target=Path.Combine(folder,"DemoQuanLyNhanSu.exe");if(!Path.GetFullPath(source).Equals(Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))File.Copy(source,target,true);var type=Type.GetTypeFromProgID("WScript.Shell")??throw new Exception("Không tạo được shortcut trên Windows.");dynamic shell=Activator.CreateInstance(type)!;foreach(var location in new[]{Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.StartMenu)}){dynamic shortcut=shell.CreateShortcut(Path.Combine(location,"Demo Quản lý nhân sự.lnk"));shortcut.TargetPath=target;shortcut.WorkingDirectory=folder;shortcut.Save();}var help=Path.Combine(AppContext.BaseDirectory,"THIET-LAP-GOOGLE.html");var targetHelp=Path.Combine(folder,"THIET-LAP-GOOGLE.html");if(File.Exists(help)&&!Path.GetFullPath(help).Equals(Path.GetFullPath(targetHelp),StringComparison.OrdinalIgnoreCase))File.Copy(help,targetHelp,true);MessageBox.Show(googleMode?"Đã cài ứng dụng và tạo shortcut. Dùng cùng địa chỉ kết nối Google trên các máy; mỗi người đăng nhập tài khoản được cấp quyền.":"Đã cài ứng dụng thành công.","Cài đặt hoàn tất");}
+    void InstallClient(){var source=Environment.ProcessPath??throw new Exception("Không xác định được file chương trình.");var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","DemoQuanLyNhanSu");Directory.CreateDirectory(folder);var target=Path.Combine(folder,"DemoQuanLyNhanSu.exe");if(!Path.GetFullPath(source).Equals(Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))File.Copy(source,target,true);var type=Type.GetTypeFromProgID("WScript.Shell")??throw new Exception("Không tạo được shortcut trên Windows.");dynamic shell=Activator.CreateInstance(type)!;var invalid=Path.GetInvalidFileNameChars();var shortcutName=string.Concat(preferences.AppName.Select(c=>invalid.Contains(c)?'_':c)).Trim();if(shortcutName.Length==0)shortcutName=ClientPreferences.DefaultName;foreach(var location in new[]{Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.StartMenu)}){dynamic shortcut=shell.CreateShortcut(Path.Combine(location,shortcutName+".lnk"));shortcut.TargetPath=target;shortcut.WorkingDirectory=folder;shortcut.IconLocation=target+",0";shortcut.Save();}var help=Path.Combine(AppContext.BaseDirectory,"THIET-LAP-GOOGLE.html");var targetHelp=Path.Combine(folder,"THIET-LAP-GOOGLE.html");if(File.Exists(help)&&!Path.GetFullPath(help).Equals(Path.GetFullPath(targetHelp),StringComparison.OrdinalIgnoreCase))File.Copy(help,targetHelp,true);MessageBox.Show(googleMode?"Đã cài ứng dụng và tạo shortcut. Dùng cùng địa chỉ kết nối Google trên các máy; mỗi người đăng nhập tài khoản được cấp quyền.":"Đã cài ứng dụng thành công.",preferences.AppName);}
     sealed record PageData(List<JsonObject> Employees, List<JsonObject> Rows, JsonObject? Dashboard);
     int pageLoadSequence;
     bool renderingPage;
@@ -260,7 +260,7 @@ public partial class MainWindow:Window {
                 await OpenProfile(empId);
             return;
         }
-        var dialog=new Window{Owner=this,Title="Tiếp nhận ứng viên thành nhân viên",Width=540,Height=450,WindowStartupLocation=WindowStartupLocation.CenterOwner,Style=(Style)Application.Current.FindResource(typeof(Window))};
+        var dialog=new Window{Owner=this,Title="Tiếp nhận ứng viên thành nhân viên",Icon=Ui.AppIcon,Width=540,Height=450,WindowStartupLocation=WindowStartupLocation.CenterOwner,Style=(Style)Application.Current.FindResource(typeof(Window))};
         var panel=new StackPanel{Margin=new Thickness(24)};dialog.Content=panel;
         panel.Children.Add(Ui.Text(row["fullName"]?.ToString()??"",20,Ui.Ink,true));
         var desc=Ui.Text("Hệ thống sẽ tạo hồ sơ nhân viên mới từ ứng viên này, tự động sinh 4 đầu việc Onboarding và tạo mức lương khởi điểm nếu có Lương Offer.",12,Ui.Muted);desc.TextWrapping=TextWrapping.Wrap;desc.Margin=new Thickness(0,4,0,12);panel.Children.Add(desc);
@@ -340,7 +340,7 @@ public partial class MainWindow:Window {
     async Task RestoreOfflineBackup()
     {
         if (!offlineMode || role != "admin") throw new Exception("Chỉ quản trị viên ở chế độ ngoại tuyến mới khôi phục bản sao cục bộ.");
-        var picker = new OpenFileDialog { Filter = "Bản sao lưu Demo Quản lý nhân sự|*.zip", CheckFileExists = true };
+        var picker = new OpenFileDialog { Filter = $"Bản sao lưu {preferences.AppName}|*.zip", CheckFileExists = true };
         if (picker.ShowDialog(this) != true) return;
         var confirm = MessageBox.Show(this,
             "Khôi phục sẽ thay thế toàn bộ dữ liệu và tài liệu ngoại tuyến hiện tại bằng bản sao đã chọn.\n\nHệ thống sẽ tự động tạo bản sao dự phòng trước khi khôi phục, sau đó đưa bạn về màn hình đăng nhập. Tiếp tục?",

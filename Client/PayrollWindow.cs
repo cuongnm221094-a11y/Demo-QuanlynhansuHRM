@@ -60,7 +60,7 @@ public sealed class PayrollWindow : Window
         Title = "Bảng lương, Phân bổ Kế toán & Quyết toán Thuế TNCN";
         Width = 1360; Height = 850; MinWidth = 1020; MinHeight = 620;
         MaxWidth = SystemParameters.WorkArea.Width; MaxHeight = SystemParameters.WorkArea.Height;
-        Background = Ui.Brush(Ui.Canvas); WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = Ui.Brush(Ui.Canvas); WindowStartupLocation = WindowStartupLocation.CenterOwner; Icon = Ui.AppIcon;
 
         periodBox.Text = string.IsNullOrWhiteSpace(initialPeriod) ? DateTime.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture) : initialPeriod.Trim();
         taxYearBox.Text = periodBox.Text.Length >= 4 ? periodBox.Text[..4] : DateTime.Today.Year.ToString(CultureInfo.InvariantCulture);
@@ -75,7 +75,7 @@ public sealed class PayrollWindow : Window
         var modIcon = Ui.IconBadge("\uE8EF", "#D97706", "#FFFBEB", 40, 18, 11); modIcon.Margin = new Thickness(0, 0, 12, 0);
         DockPanel.SetDock(modIcon, Dock.Left); titleDock.Children.Add(modIcon);
         var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; titleDock.Children.Add(titleStack);
-        titleStack.Children.Add(Ui.Text("AMIS TIỀN LƯƠNG  /  BẢNG LƯƠNG · HẠCH TOÁN · QUYẾT TOÁN THUẾ TNCN", 10, "#D97706", true));
+        titleStack.Children.Add(Ui.Text($"{(string.IsNullOrWhiteSpace(appName) ? Ui.AppName : appName).ToUpperInvariant()}  /  BẢNG LƯƠNG · HẠCH TOÁN · QUYẾT TOÁN THUẾ TNCN", 10, "#D97706", true));
         titleStack.Children.Add(Ui.Text("Bảng lương tháng, Phân bổ Kế toán & Quyết toán Thuế TNCN", 20, Ui.Ink, true));
         titleStack.Children.Add(new TextBlock
         {

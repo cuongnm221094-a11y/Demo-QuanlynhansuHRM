@@ -65,7 +65,7 @@ public partial class MainWindow {
         else ShowLegacyLogin();
     }
     void ShowGoogleLogin(){
-        CreateAmisLoginShell(
+        CreateLoginShell(
             "Đồng bộ trực tuyến\ntrên Google Workspace",
             "Dữ liệu lưu an toàn trên Google Sheets & Google Drive của chính doanh nghiệp bạn — nhiều máy cùng nhập liệu, phân quyền theo Gmail.",
             out var panel);
@@ -209,7 +209,7 @@ public partial class MainWindow {
         if(snapshot["format"]?.ToString()!="1"||snapshot["records"] is not JsonArray records)throw new Exception("Bản sao không đúng định dạng 2.x.");
         var attachments=records.Select(r=>JsonNode.Parse(r!["body"]!.ToString())!.AsObject()).Where(r=>r["kind"]?.ToString()=="files").ToArray();
         foreach(var file in attachments){var stored=file["stored"]?.ToString()??"";if(stored!=Path.GetFileName(stored))throw new Exception("Tên tài liệu trong bản sao không hợp lệ.");var item=zip.GetEntry("files/"+stored)??throw new Exception("Thiếu tài liệu: "+file["name"]);if(item.Length!=long.Parse(file["size"]!.ToString())||item.Length>20*1024*1024)throw new Exception("Dung lượng tài liệu không khớp: "+file["name"]);}
-        var dialog=new Window{Owner=this,Title="Chuyển dữ liệu lên Google",Width=640,Height=580,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(24)};dialog.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        var dialog=new Window{Owner=this,Title="Chuyển dữ liệu lên Google",Icon=Ui.AppIcon,Width=640,Height=580,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(24)};dialog.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         panel.Children.Add(Ui.Text($"{records.Count} bản ghi · {attachments.Length} tài liệu",22,"#18243D",true));panel.Children.Add(Ui.Text("Chỉ chuyển vào kho Google đang trống. Bản cũ trên máy được giữ nguyên. Nhập email Google cho các tài khoản cũ để giữ quyền đối với đề xuất và công việc; để trống thì tài khoản đó bị khóa.",13,"#62718A"));
         var inputs=new Dictionary<string,TextBox>();foreach(var user in snapshot["users"]!.AsArray()){user!.AsObject().Remove("hash");panel.Children.Add(Ui.Text(user["username"]+" · "+user["role"],12,"#34415A",true));var box=new TextBox{ToolTip="Email Google hoặc để trống"};panel.Children.Add(box);inputs[user["id"]!.ToString()]=box;}
         panel.Children.Add(Button("Chuyển dữ liệu và tài liệu lên Google",()=>dialog.DialogResult=true,true));if(dialog.ShowDialog()!=true)return;

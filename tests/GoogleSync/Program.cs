@@ -144,6 +144,8 @@ internal static class Program {
         branding.GetMethod("Save")!.Invoke(settings,[Path.Combine(local,"preferences.json")]);
         File.Delete(logoPath);
 
+        var defaultAppIcon=(BitmapSource?)branding.GetMethod("DefaultIcon")!.Invoke(null,null);
+        Check(defaultAppIcon!=null&&defaultAppIcon.PixelWidth==256,"embedded app.ico loads at 256px resolution as the default application icon");
         var main=new MainWindow();
         Check(main.Title.StartsWith("Nhân sự An Phú",StringComparison.Ordinal)&&main.Icon is BitmapSource,
             "a saved display name and logo load without the original image file");
@@ -219,8 +221,10 @@ internal static class Program {
         },DispatcherPriority.ApplicationIdle);
         await Call(reopened,"OpenSettings");
         await edit.Task;
-        Check(reopened.Title.StartsWith("Nhân sự An Phú mới",StringComparison.Ordinal)&&Field<object?>(reopened,"offlineHost")!=null,
-            "saving the settings dialog updates the brand without restarting the active store");
+        Check(reopened.Title.StartsWith("Nhân sự An Phú mới",StringComparison.Ordinal)&&Field<object?>(reopened,"offlineHost")!=null
+            &&Field<TextBlock>(reopened,"breadcrumb").Text.StartsWith("Nhân sự An Phú mới",StringComparison.Ordinal)
+            &&GoogleConnection.AppName=="Nhân sự An Phú mới",
+            "saving the settings dialog updates the brand, breadcrumb and connection metadata without restarting the active store");
         await CheckV4WindowsClient(reopened,id,local);
         reopened.Close();
     }

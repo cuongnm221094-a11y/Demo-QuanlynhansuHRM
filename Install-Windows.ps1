@@ -44,6 +44,7 @@ if (!$SkipShortcuts) {
         $shortcut = $shell.CreateShortcut((Join-Path $folder 'Demo Quản lý nhân sự.lnk'))
         $shortcut.TargetPath = $targetExe
         $shortcut.WorkingDirectory = $destination
+        $shortcut.IconLocation = "$targetExe,0"
         $shortcut.Save()
     }
 }

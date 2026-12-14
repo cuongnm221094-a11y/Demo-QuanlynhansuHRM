@@ -47,6 +47,7 @@ public class EditWindow : Window
         MaxHeight = Math.Max(280, SystemParameters.WorkArea.Height - 40);
         MinWidth = 590; MinHeight = 280;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Icon = Ui.AppIcon;
         Background = Brush(Ui.Canvas);
         var root = new DockPanel(); Content = root;
 
@@ -56,7 +57,7 @@ public class EditWindow : Window
         var headingRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6), Visibility = compact ? Visibility.Collapsed : Visibility.Visible };
         var badge = Ui.DotBadge(readOnly ? "CHỈ XEM" : "BIỂU MẪU", readOnly ? Ui.Muted : Ui.Accent, readOnly ? "#F1F5F9" : Ui.Mint);
         DockPanel.SetDock(badge, Dock.Right); headingRow.Children.Add(badge);
-        headingRow.Children.Add(new TextBlock { Text = "AMIS HRM  /  HỒ SƠ & NGHIỆP VỤ", Foreground = Brush(Ui.Accent), FontSize = 10, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        headingRow.Children.Add(new TextBlock { Text = $"{Ui.AppName.ToUpperInvariant()}  /  HỒ SƠ & NGHIỆP VỤ", Foreground = Brush(Ui.Accent), FontSize = 10, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         headerContent.Children.Add(headingRow);
         var title = new TextBlock { FontSize = compact ? 19 : 22, FontWeight = FontWeights.SemiBold, Foreground = Brush(Ui.Ink), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, compact ? 0 : 4) };
         title.SetBinding(TextBlock.TextProperty, new Binding(nameof(Title)) { Source = this }); headerContent.Children.Add(title);

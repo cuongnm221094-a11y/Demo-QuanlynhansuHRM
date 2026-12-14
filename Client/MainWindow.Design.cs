@@ -26,7 +26,7 @@ public partial class MainWindow {
     string loadedAt = "";
     System.Windows.Threading.DispatcherTimer? searchDebounce;
 
-    Grid CreateAmisLoginShell(string heroHeadline, string heroLead, out StackPanel rightPanel) {
+    Grid CreateLoginShell(string heroHeadline, string heroLead, out StackPanel rightPanel) {
         var outer = new Grid { Background = Ui.Gradient("#EEF4FF", "#F8FAFC", 145) };
         Content = outer;
 
@@ -52,7 +52,7 @@ public partial class MainWindow {
         card.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
         frame.Child = card;
 
-        // Left MISA AMIS Blue Gradient Hero Panel
+        // Left Blue Gradient Hero Panel
         var heroHost = new Grid { Background = Ui.Gradient("#1D4ED8", "#0284C7", 140), ClipToBounds = true };
         card.Children.Add(heroHost);
         // Subtle decorative glass circles
@@ -117,7 +117,7 @@ public partial class MainWindow {
         rightPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         right.Child = rightPanel;
 
-        // Clean AMIS mode pill switcher at top of login form
+        // Clean mode pill switcher at top of login form
         var switcher = new Border {
             Background = Ui.Brush("#F1F5F9"),
             CornerRadius = new CornerRadius(9),
@@ -146,7 +146,7 @@ public partial class MainWindow {
     }
 
     (StackPanel panel, TextBox address, TextBox user, PasswordBox pass) LoginView() {
-        CreateAmisLoginShell(
+        CreateLoginShell(
             offlineMode ? "Kho nhân sự\nngay trên máy này" : "Quản trị nhân sự\nchuyên nghiệp",
             offlineMode ? "Toàn bộ hồ sơ, chấm công, tiền lương và tài liệu được lưu riêng tư ngay trên máy Windows — hoạt động 100% khi không có Internet."
                         : "Kết nối đến máy chủ dữ liệu nội bộ để làm việc đồng bộ.",
@@ -445,7 +445,7 @@ public partial class MainWindow {
         workspace.Children.Add(main);
 
         // Compact breadcrumb + page header row
-        breadcrumb = Ui.Text("AMIS HRM  /  Tổng quan", 11, "#64748B", true);
+        breadcrumb = Ui.Text($"{preferences.AppName}  /  Tổng quan", 11, "#64748B", true);
         breadcrumb.Margin = new Thickness(0, 0, 0, 2);
         main.Children.Add(breadcrumb);
 
@@ -654,7 +654,7 @@ public partial class MainWindow {
             tab.Label.Foreground = Ui.Brush(active ? Ui.Accent : "#475569");
             tab.Label.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
-        breadcrumb.Text = "AMIS HRM  /  " + (kind == "dashboard" ? "Tổng quan điều hành" : Schema.Names[kind]);
+        breadcrumb.Text = preferences.AppName + "  /  " + (kind == "dashboard" ? "Tổng quan điều hành" : Schema.Names[kind]);
     }
 
     void UpdateAnalyticsVisibility() {

@@ -44,14 +44,14 @@ public sealed class AttendanceWindow : Window
         Title = "Bảng chấm công & Tăng ca tháng · Liên kết Hồ sơ nhân sự";
         Width = 1320; Height = 830; MinWidth = 980; MinHeight = 600;
         MaxWidth = SystemParameters.WorkArea.Width; MaxHeight = SystemParameters.WorkArea.Height;
-        Background = Ui.Brush(Ui.Canvas); WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = Ui.Brush(Ui.Canvas); WindowStartupLocation = WindowStartupLocation.CenterOwner; Icon = Ui.AppIcon;
 
         periodBox.Text = string.IsNullOrWhiteSpace(initialPeriod) ? DateTime.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture) : initialPeriod.Trim();
         stdDaysBox.Text = rules["standardWorkDays"]?.ToString() is { Length: > 0 } sw ? sw : "26";
 
         var root = new DockPanel { Background = Ui.Brush(Ui.Canvas) }; Content = root;
 
-        // MISA AMIS Chấm công Top Header Bar
+        // Top Header Bar
         var topBanner = new Border { Background = Brushes.White, BorderBrush = Ui.Brush(Ui.Line), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(22, 14, 22, 12), Effect = Ui.SoftShadow(10, 1, 0.04) };
         DockPanel.SetDock(topBanner, Dock.Top); root.Children.Add(topBanner);
         var head = new StackPanel(); topBanner.Child = head;
@@ -59,7 +59,7 @@ public sealed class AttendanceWindow : Window
         var modIcon = Ui.IconBadge("\uE823", "#059669", "#ECFDF5", 40, 18, 11); modIcon.Margin = new Thickness(0, 0, 12, 0);
         DockPanel.SetDock(modIcon, Dock.Left); titleDock.Children.Add(modIcon);
         var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; titleDock.Children.Add(titleStack);
-        titleStack.Children.Add(Ui.Text("AMIS CHẤM CÔNG  /  BẢNG CÔNG & TĂNG CA THÁNG", 10, "#059669", true));
+        titleStack.Children.Add(Ui.Text($"{Ui.AppName.ToUpperInvariant()}  /  CHẤM CÔNG & TĂNG CA THÁNG", 10, "#059669", true));
         titleStack.Children.Add(Ui.Text("Bảng chấm công tổng hợp & Tăng ca (OT)", 20, Ui.Ink, true));
         titleStack.Children.Add(new TextBlock
         {
