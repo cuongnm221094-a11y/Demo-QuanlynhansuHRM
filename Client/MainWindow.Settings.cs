@@ -182,11 +182,35 @@ public partial class MainWindow {
 
     void ShowOfflineLogin(){
         var (panel,_,user,pass)=LoginView();
-        var info=Ui.Text("Dùng tài khoản trên máy này. Lần đầu, chọn tên đăng nhập từ 3 ký tự và mật khẩu từ 10 ký tự để tạo quản trị viên.",12,Ui.Muted);
+        var hasLocalData=File.Exists(Path.Combine(OfflineRoot,"hr.db"));
+        var info=Ui.Text(hasLocalData
+            ?"Đăng nhập bằng tài khoản ngoại tuyến đã tạo trên máy này. Nếu quên mật khẩu hoặc muốn bắt đầu lại từ đầu, chọn Đặt lại dữ liệu ngoại tuyến bên dưới."
+            :"Máy này chưa có dữ liệu ngoại tuyến. Nhập tên đăng nhập (từ 3 ký tự) và mật khẩu (từ 10 ký tự) bất kỳ để tạo tài khoản quản trị đầu tiên.",12,Ui.Muted);
         info.TextWrapping=TextWrapping.Wrap;info.Margin=new Thickness(0,0,0,12);panel.Children.Add(info);
-        var signIn=Button("Đăng nhập / Thiết lập lần đầu",async()=>await Guard(()=>LoginOffline(user.Text,pass.Password)),true);
+        var signIn=Button(hasLocalData?"Đăng nhập":"Tạo tài khoản quản trị & Bắt đầu",async()=>await Guard(()=>LoginOffline(user.Text,pass.Password)),true);
         signIn.IsDefault=true;panel.Children.Add(signIn);
+        if(hasLocalData){
+            panel.Children.Add(Button("Đặt lại dữ liệu ngoại tuyến (làm mới từ đầu)",async()=>await Guard(ResetOfflineWorkspace)));
+        }
         AddLoginActions(panel);
+    }
+
+    async Task ResetOfflineWorkspace(){
+        var confirm=MessageBox.Show(this,
+            "Thao tác này sẽ chuyển kho dữ liệu ngoại tuyến hiện tại sang thư mục dự phòng và đưa ứng dụng về trạng thái mới tinh để bạn tạo tài khoản quản trị mới.\n\nBạn có chắc chắn muốn đặt lại?",
+            "Đặt lại dữ liệu ngoại tuyến",MessageBoxButton.YesNo,MessageBoxImage.Warning);
+        if(confirm!=MessageBoxResult.Yes)return;
+
+        var local=offlineHost;offlineHost=null;
+        if(local!=null)await local.DisposeAsync();
+        if(Directory.Exists(OfflineRoot)){
+            var archive=Path.Combine(ConfigFolder,"Offline-cu-"+DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            Directory.Move(OfflineRoot,archive);
+            MessageBox.Show(this,
+                $"Đã đặt lại kho ngoại tuyến thành công.\nDữ liệu cũ được giữ dự phòng tại:\n{archive}\n\nBây giờ bạn có thể tạo tài khoản quản trị mới.",
+                "Đã đặt lại dữ liệu",MessageBoxButton.OK,MessageBoxImage.Information);
+        }
+        ShowLogin();
     }
 
     async Task LoginOffline(string account,string password){

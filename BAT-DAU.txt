@@ -1,14 +1,22 @@
-BẢO LAI HR · BỘ CÀI WINDOWS X64
+BẢO LAI HR 3.5.0 · BỘ CÀI WINDOWS X64
 
 1. Giải nén toàn bộ tệp ZIP.
 2. Mở BaoLai.HR.exe để dùng ngay, hoặc nhấp đúp Cai-Bao-Lai-HR.cmd để cài cho tài khoản Windows hiện tại và tạo lối tắt.
-3. Trong Cài đặt, chọn kho dữ liệu và chỉnh tên hoặc logo nếu cần.
+3. Phần mềm KHÔNG cài sẵn tài khoản hay mật khẩu mẫu. Bạn tự tạo tài khoản riêng ở lần mở đầu tiên.
 
-TRỰC TUYẾN · GOOGLE
-Nếu đã có kho của công ty, nhập địa chỉ /exec và tệp JSON Desktop do quản trị cung cấp. Nếu muốn tự tạo kho trong Gmail của mình, mở THIET-LAP-GOOGLE.html. Hai tệp dùng khi thiết lập Apps Script nằm trong thư mục Google của bộ cài.
+NGOẠI TUYẾN · DÙNG NGAY TRÊN MÁY NÀY
+- Tại màn hình đăng nhập, bấm "Dùng ngoại tuyến" (hoặc chọn trong Cài đặt).
+- Lần đầu: tự nhập tên đăng nhập (từ 3 ký tự) và mật khẩu (từ 10 ký tự) để tạo tài khoản quản trị đầu tiên.
+- Hồ sơ và tài liệu lưu trong %LOCALAPPDATA%\BaoLaiHR\Offline.
+- Quản trị viên có thể Sao lưu và Khôi phục bản sao .zip ngay trong mục Quản trị.
 
-NGOẠI TUYẾN · MÁY NÀY
-Lần đầu, tạo tài khoản quản trị cục bộ từ màn hình đăng nhập. Hồ sơ và tài liệu lưu trong %LOCALAPPDATA%\BaoLaiHR\Offline.
+TRỰC TUYẾN · GOOGLE SHEETS & DRIVE
+- Nếu đã có kho của công ty: nhập địa chỉ /exec và tệp JSON Desktop do quản trị cung cấp.
+- Nếu muốn tự tạo kho trong Gmail của mình: mở THIET-LAP-GOOGLE.html và làm theo 4 bước (dùng các tệp trong thư mục Google của bộ cài).
+
+LÀM SẠCH DỮ LIỆU / ĐẶT LẠI TỪ ĐẦU
+- Trong ứng dụng: dùng nút "Đặt lại dữ liệu ngoại tuyến" hoặc "Xóa cấu hình Google đã lưu" ngay tại màn hình đăng nhập.
+- Hoặc đóng ứng dụng và nhấp đúp Lam-Sach-Du-Lieu.cmd để xóa sạch cấu hình và dữ liệu cục bộ trên máy này.
 
 CẬP NHẬT
-Đóng bản đang chạy trước khi cài lại. Cấu hình đăng nhập và kho dữ liệu nằm trong hồ sơ Windows của bạn.
+- Đóng bản đang chạy trước khi cài bản mới. Cấu hình và kho dữ liệu nằm riêng trong hồ sơ Windows của bạn nên không bị mất khi cập nhật.

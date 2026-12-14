@@ -22,3 +22,9 @@ client_secret*.json
 credentials*.json
 token*.json
 .env*
+Offline/
+backups/
+server.lock
+*.bak
+*.log
+

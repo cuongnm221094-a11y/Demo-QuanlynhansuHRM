@@ -28,7 +28,7 @@ if (![string]::Equals([IO.Path]::GetFullPath($exe), $targetExe, [StringCompariso
     }
 }
 
-foreach ($file in @('BAT-DAU.txt', 'THIET-LAP-GOOGLE.html', 'Google\BaoLaiGoogle.gs', 'Google\appsscript.json', 'Google\FORGE-LICENSE.txt')) {
+foreach ($file in @('BAT-DAU.txt', 'THIET-LAP-GOOGLE.html', 'Lam-Sach-Du-Lieu.cmd', 'Reset-LocalData.ps1', 'Google\BaoLaiGoogle.gs', 'Google\appsscript.json', 'Google\FORGE-LICENSE.txt')) {
     $source = Join-Path $PSScriptRoot $file
     $target = Join-Path $destination $file
     if ((Test-Path -LiteralPath $source -PathType Leaf) -and ![string]::Equals([IO.Path]::GetFullPath($source), $target, [StringComparison]::OrdinalIgnoreCase)) {

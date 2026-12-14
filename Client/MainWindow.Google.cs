@@ -75,10 +75,31 @@ public partial class MainWindow {
         var configStatus=Ui.Text(googleClientId==""?"Chưa có cấu hình đăng nhập Google":"Đã có cấu hình đăng nhập Google",12,"#62718A");configStatus.Margin=new Thickness(0,8,0,8);googleLoginFields.Children.Add(configStatus);
         googleLoginFields.Children.Add(Button("Nhập file cấu hình đăng nhập Google…",()=>{try{var picker=new OpenFileDialog{Filter="Cấu hình Google|*.json"};if(picker.ShowDialog()!=true)return;var data=JsonNode.Parse(File.ReadAllText(picker.FileName));var installed=data?["installed"]??throw new Exception("Chọn file cấu hình OAuth loại Desktop app trong hướng dẫn.");var id=installed["client_id"]?.ToString()??"";if(!id.EndsWith(".apps.googleusercontent.com"))throw new Exception("Cấu hình Google không hợp lệ.");googleClientId=id;googleClientSecret=installed["client_secret"]?.ToString()??"";configStatus.Text="Đã nhập cấu hình Google. Sẵn sàng kết nối.";}catch(Exception e){MessageBox.Show(e.Message,"Cấu hình Google");}}));
         googleLoginFields.Children.Add(Button("Đăng nhập bằng Google",async()=>await Guard(async()=>{googleEndpoint=address.Text.Trim();await ConnectGoogle(true);}),true));
+        if(googleEndpoint.Length>0||googleClientId.Length>0||Directory.Exists(ConfigFolder)&&Directory.GetFiles(ConfigFolder,"google-*.session").Length>0){
+            googleLoginFields.Children.Add(Button("Xóa cấu hình Google đã lưu",()=>ClearSavedGoogleConfiguration()));
+        }
         panel.Children.Add(Button("Hướng dẫn thiết lập Google lần đầu",()=>{var file=Path.Combine(AppContext.BaseDirectory,"THIET-LAP-GOOGLE.html");if(File.Exists(file))System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file){UseShellExecute=true});else MessageBox.Show("Mở THIET-LAP-GOOGLE.html trong bộ phát hành. Quản trị viên tạo không gian Google một lần rồi gửi cùng địa chỉ kết nối cho các máy.");}));
         AddLoginActions(panel);
         var note=Ui.Text("Chỉ tài khoản được quản trị viên cấp quyền mới đăng nhập được. Khi mất mạng, dữ liệu đang xem được giữ nguyên; việc lưu cần kết nối Google.",11,"#62718A");note.Margin=new Thickness(0,14,0,12);panel.Children.Add(note);
         panel.Children.Add(Button("Mở kết nối máy chủ cũ (2.2)",async()=>await Guard(()=>SelectStorage(StorageMode.Legacy))));
+    }
+    void ClearSavedGoogleConfiguration(){
+        if(MessageBox.Show(this,
+            "Xóa địa chỉ kết nối, tệp OAuth và phiên đăng nhập Google đã lưu trên máy này?\n\nDữ liệu trên Google Sheets/Drive của bạn sẽ không bị ảnh hưởng.",
+            "Xóa cấu hình Google",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        google?.SignOut();
+        DetachGoogle();
+        googleEndpoint="";googleClientId="";googleClientSecret="";syncedRevision="";
+        SaveConnection(config=>{
+            config.Remove("googleEndpoint");config.Remove("googleClientId");config.Remove("googleSecret");
+            if(config["mode"]?.ToString()=="google")config.Remove("mode");
+        });
+        if(Directory.Exists(ConfigFolder)){
+            foreach(var session in Directory.GetFiles(ConfigFolder,"google-*.session")){
+                try{File.Delete(session);}catch{}
+            }
+        }
+        ShowLogin();
     }
     async Task ConnectGoogle(bool interactive){
         DetachGoogle();

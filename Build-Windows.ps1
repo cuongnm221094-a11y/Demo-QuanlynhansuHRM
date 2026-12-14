@@ -37,7 +37,7 @@ try {
     if ($exe.VersionInfo.ProductVersion -ne $version) { throw 'The EXE version does not match Client.csproj.' }
     Copy-Item -LiteralPath $exe.FullName -Destination $package.FullName
 
-    foreach ($file in @('Cai-Bao-Lai-HR.cmd', 'Install-Windows.ps1', 'THIET-LAP-GOOGLE.html', 'BAT-DAU.txt')) {
+    foreach ($file in @('Cai-Bao-Lai-HR.cmd', 'Install-Windows.ps1', 'Lam-Sach-Du-Lieu.cmd', 'Reset-LocalData.ps1', 'THIET-LAP-GOOGLE.html', 'BAT-DAU.txt')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $package.FullName
     }
     $googleSource = Join-Path $PSScriptRoot 'Google'
