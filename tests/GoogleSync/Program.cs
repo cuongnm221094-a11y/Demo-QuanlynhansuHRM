@@ -330,7 +330,7 @@ internal static class Program {
         var allocGrid=Field<DataGrid>(payrollWindow,"allocGrid");
         Check(((DataView)payGrid.ItemsSource).Count>=3&&payTotals.Text.Contains("Thực lĩnh"),"PayrollWindow generates and displays live monthly payroll rows and totals");
         Check(((DataView)allocGrid.ItemsSource).Count>=1,"PayrollWindow Tab 2 renders department accounting cost allocation");
-        await Call(payrollWindow,"ReloadAnnualTax");
+        await payrollWindow.ReloadAnnualTax();
         var annualGrid=Field<DataGrid>(payrollWindow,"annualGrid");
         var annualReport=Field<JsonObject?>(payrollWindow,"annualReport");
         Check(annualReport!=null&&((DataView)annualGrid.ItemsSource).Count>=1,"PayrollWindow Tab 3 renders annual PIT settlement 05-1/BK-QTT-TNCN");
