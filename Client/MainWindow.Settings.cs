@@ -133,7 +133,7 @@ public partial class MainWindow {
         var selected=storageMode;
         AddOption(StorageMode.Google,"Đồng bộ hồ sơ qua Google Sheets và tài liệu qua Drive.");
         AddOption(StorageMode.Local,"Lưu hồ sơ và tài liệu trên máy này. Lần đầu tạo tài khoản riêng.");
-        if(storageMode==StorageMode.Legacy)AddOption(StorageMode.Legacy,"Dùng cơ sở dữ liệu của máy chủ Bảo Lai HR 2.2.");
+        if(storageMode==StorageMode.Legacy)AddOption(StorageMode.Legacy,"Dùng cơ sở dữ liệu của máy chủ Demo Quản lý nhân sự 2.2.");
         var note=Ui.Text("Hai kho Google và ngoại tuyến lưu dữ liệu riêng. Khi đổi kho, ứng dụng mở màn hình đăng nhập tương ứng.",11,Ui.Muted);
         note.TextWrapping=TextWrapping.Wrap;note.Margin=new Thickness(0,9,0,0);data.Children.Add(note);
         body.Children.Add(error);

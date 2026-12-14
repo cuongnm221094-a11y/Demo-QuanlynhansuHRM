@@ -53,7 +53,7 @@ public static class HrService
 
         if (localRoot == null)
         {
-            builder.Services.AddWindowsService(options => options.ServiceName = "BaoLaiHR");
+            builder.Services.AddWindowsService(options => options.ServiceName = "DemoQuanLyNhanSu");
         }
         else
         {
@@ -200,7 +200,7 @@ public static class HrService
                 using var c = db.Open();
                 return Results.Ok(new
                 {
-                    service = "Bảo Lai HR",
+                    service = "Demo Quản lý nhân sự",
                     version = ServerVersion,
                     needsSetup = Query(c, "SELECT id FROM users").Count == 0
                 });
@@ -413,7 +413,7 @@ public static class HrService
                         return Bad("Thay đổi công việc hoặc trạng thái bằng nghiệp vụ Điều chuyển / Nghỉ việc trong hồ sơ để lưu lịch sử.");
 
                     var b = (JsonObject)body.DeepClone();
-                    foreach (var k in new[] { "age", "birthMonth", "remainingDays", "state", "overlap" }) b.Remove(k);
+                    foreach (var k in new[] { "age", "birthMonth", "tenure", "tenureDays", "remainingDays", "state", "overlap" }) b.Remove(k);
                     b["id"] = id;
                     b["kind"] = kind;
                     b["version"] = (old?["version"]?.GetValue<int>() ?? 0) + 1;
@@ -585,7 +585,7 @@ public static class HrService
                     WriteBackupZip(db, tempPath);
                     using (var c = db.Open()) Audit(c, (string)User(ctx)["username"], "Sao lưu", "");
                     var stream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.DeleteOnClose);
-                    return Results.Stream(stream, "application/zip", "BaoLai-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
+                    return Results.Stream(stream, "application/zip", "Demo-QLNS-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".zip");
                 }
                 catch
                 {
@@ -638,14 +638,14 @@ public static class HrService
                 {
                     var dir = Path.Combine(db.Root, "backups");
                     Directory.CreateDirectory(dir);
-                    var dest = Path.Combine(dir, "BaoLai-" + DateTime.Now.ToString("yyyyMMdd") + ".zip");
+                    var dest = Path.Combine(dir, "Demo-QLNS-" + DateTime.Now.ToString("yyyyMMdd") + ".zip");
                     if (!File.Exists(dest))
                     {
                         var temp = dest + ".tmp";
                         WriteBackupZip(db, temp);
                         File.Move(temp, dest, true);
                     }
-                    foreach (var f in Directory.GetFiles(dir, "BaoLai-*.zip").OrderByDescending(x => x).Skip(14))
+                    foreach (var f in Directory.GetFiles(dir, "Demo-QLNS-*.zip").OrderByDescending(x => x).Skip(14))
                         File.Delete(f);
                 }
                 catch (Exception e)
@@ -655,7 +655,7 @@ public static class HrService
             }, null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1));
 
             app.Lifetime.ApplicationStopping.Register(timer.Dispose);
-            Console.WriteLine("Bao Lai HR server. Data: " + db.Root);
+            Console.WriteLine("Demo Quản lý nhân sự server. Data: " + db.Root);
             return app;
         }
         catch

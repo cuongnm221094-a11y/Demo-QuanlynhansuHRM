@@ -1,16 +1,16 @@
 [CmdletBinding()]
 param(
-    [string]$InstallDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\BaoLaiHR'),
+    [string]$InstallDirectory = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\DemoQuanLyNhanSu'),
     [switch]$SkipShortcuts
 )
 
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'BaoLai.HR.exe'
+$exe = Join-Path $PSScriptRoot 'DemoQuanLyNhanSu.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw 'Extract the Windows release ZIP before running the installer. If you have the source ZIP, run Build-EXE.cmd first.'
 }
 $destination = (New-Item -ItemType Directory -Path $InstallDirectory -Force).FullName
-$targetExe = Join-Path $destination 'BaoLai.HR.exe'
+$targetExe = Join-Path $destination 'DemoQuanLyNhanSu.exe'
 if (![string]::Equals([IO.Path]::GetFullPath($exe), $targetExe, [StringComparison]::OrdinalIgnoreCase)) {
     $temporaryExe = Join-Path $destination ('update-' + [guid]::NewGuid().ToString('N') + '.tmp')
     $previousExe = $temporaryExe + '.bak'
@@ -20,7 +20,7 @@ if (![string]::Equals([IO.Path]::GetFullPath($exe), $targetExe, [StringCompariso
         else { [IO.File]::Move($temporaryExe, $targetExe) }
     }
     catch {
-        throw "Close any open Bao Lai HR window, then run the installer again. $($_.Exception.Message)"
+        throw "Close any open Demo Quản lý nhân sự window, then run the installer again. $($_.Exception.Message)"
     }
     finally {
         [IO.File]::Delete($temporaryExe)
@@ -28,7 +28,7 @@ if (![string]::Equals([IO.Path]::GetFullPath($exe), $targetExe, [StringCompariso
     }
 }
 
-foreach ($file in @('BAT-DAU.txt', 'THIET-LAP-GOOGLE.html', 'Lam-Sach-Du-Lieu.cmd', 'Reset-LocalData.ps1', 'Google\BaoLaiGoogle.gs', 'Google\appsscript.json', 'Google\FORGE-LICENSE.txt')) {
+foreach ($file in @('BAT-DAU.txt', 'THIET-LAP-GOOGLE.html', 'Lam-Sach-Du-Lieu.cmd', 'Reset-LocalData.ps1', 'Google\DemoQuanLyNhanSuGoogle.gs', 'Google\appsscript.json', 'Google\FORGE-LICENSE.txt')) {
     $source = Join-Path $PSScriptRoot $file
     $target = Join-Path $destination $file
     if ((Test-Path -LiteralPath $source -PathType Leaf) -and ![string]::Equals([IO.Path]::GetFullPath($source), $target, [StringComparison]::OrdinalIgnoreCase)) {
@@ -41,7 +41,7 @@ if (!$SkipShortcuts) {
     $shell = New-Object -ComObject WScript.Shell
     foreach ($folder in @([Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('StartMenu'))) {
         if (!$folder) { continue }
-        $shortcut = $shell.CreateShortcut((Join-Path $folder 'Bao Lai HR.lnk'))
+        $shortcut = $shell.CreateShortcut((Join-Path $folder 'Demo Quản lý nhân sự.lnk'))
         $shortcut.TargetPath = $targetExe
         $shortcut.WorkingDirectory = $destination
         $shortcut.Save()

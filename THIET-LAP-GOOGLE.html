@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tự kết nối Google Sheets và Drive · Bảo Lai HR</title>
+  <title>Tự kết nối Google Sheets và Drive · Demo Quản lý nhân sự</title>
   <style>
     :root { color-scheme: light; --ink:#172e3b; --sub:#425c66; --accent:#0b675e; --line:#dce9e8; --canvas:#f2f7f6; }
     * { box-sizing:border-box; }
@@ -33,7 +33,7 @@
 <main>
   <header>
     <h1>Tự kết nối Google Sheets và Drive</h1>
-    <p>Hướng dẫn dành cho người muốn quản lý kho dữ liệu Bảo Lai HR trong tài khoản Google của mình.</p>
+    <p>Hướng dẫn dành cho người muốn quản lý kho dữ liệu Demo Quản lý nhân sự trong tài khoản Google của mình.</p>
   </header>
   <div class="content">
     <nav aria-label="Mục lục">
@@ -45,7 +45,7 @@
       <a href="#troubleshooting">Xử lý lỗi</a>
     </nav>
     <p class="note">Chủ kho làm bước 1–3 một lần bằng Gmail của mình. Apps Script tạo một bảng tính riêng tư với các tab đúng cấu trúc của phần mềm, cùng một thư mục Drive để lưu tài liệu. Mỗi người dùng đăng nhập bằng Gmail đã được cấp quyền ở bước 4.</p>
-    <p>Chuẩn bị bộ cài Windows đã giải nén, trong đó có <code>BaoLai.HR.exe</code>, <code>Google/BaoLaiGoogle.gs</code> và <code>Google/appsscript.json</code>. Nếu tải mã nguồn, hãy build EXE trước để lấy các tệp này trong thư mục phát hành ở <code>dist</code>.</p>
+    <p>Chuẩn bị bộ cài Windows đã giải nén, trong đó có <code>DemoQuanLyNhanSu.exe</code>, <code>Google/DemoQuanLyNhanSuGoogle.gs</code> và <code>Google/appsscript.json</code>. Nếu tải mã nguồn, hãy build EXE trước để lấy các tệp này trong thư mục phát hành ở <code>dist</code>.</p>
 
     <section id="oauth">
       <h2>1. Tạo cấu hình đăng nhập Google</h2>
@@ -62,7 +62,7 @@
       <h2>2. Tạo dự án Apps Script</h2>
       <ol>
         <li>Mở <a href="https://script.google.com/home">Apps Script</a> bằng Gmail chủ kho. Chọn <strong>New project</strong> và đặt tên để dễ nhận ra.</li>
-        <li>Mở <code>Google/BaoLaiGoogle.gs</code> trong bộ cài bằng Notepad. Sao chép toàn bộ sang tệp <strong>Code.gs</strong> trong Apps Script, thay phần mã mẫu rồi lưu.</li>
+        <li>Mở <code>Google/DemoQuanLyNhanSuGoogle.gs</code> trong bộ cài bằng Notepad. Sao chép toàn bộ sang tệp <strong>Code.gs</strong> trong Apps Script, thay phần mã mẫu rồi lưu.</li>
         <li>Mở <strong>Project Settings</strong>, bật <strong>Show “appsscript.json” manifest file in editor</strong>. Quay về <strong>Editor</strong>, mở <strong>appsscript.json</strong> và thay nội dung bằng tệp cùng tên trong thư mục <code>Google</code>. Tệp này khai báo dịch vụ Google Sheets nâng cao mà mã nguồn sử dụng.</li>
         <li>Trong <strong>Project Settings → Google Cloud Platform (GCP) Project → Change project</strong>, nhập <strong>Project number</strong> ở bước 1 rồi xác nhận.</li>
         <li>Ở <strong>Project Settings → Script properties</strong>, thêm thuộc tính có tên <code>GOOGLE_CLIENT_ID</code>. Dán giá trị <code>client_id</code> ở bước 1 và lưu.</li>
@@ -76,7 +76,7 @@
         <li>Trong trình chỉnh sửa Apps Script, chọn hàm <code>setupNewWorkspace</code> ở cạnh nút <strong>Run</strong> rồi bấm <strong>Run</strong>. Google sẽ yêu cầu chủ kho xem và cấp quyền để tạo bảng tính và thư mục Drive. Kiểm tra đúng tên dự án và Gmail trước khi xác nhận.</li>
         <li>Chạy <code>workspaceInformation</code> để xem kết quả trong <strong>Execution log</strong>. Khi <code>ready</code> là <code>true</code>, dùng giá trị <code>spreadsheet</code> và <code>folder</code> để mở kho vừa tạo. Giữ chế độ chia sẻ của các tệp dữ liệu ở <strong>Restricted / Bị hạn chế</strong>.</li>
         <li>Chọn <strong>Deploy → New deployment → Web app</strong>. Đặt <strong>Execute as</strong> thành <strong>Me</strong> và <strong>Who has access</strong> thành <strong>Anyone</strong>. Mục <strong>Anyone</strong> cho phép file EXE gửi yêu cầu đến địa chỉ dịch vụ. Phần mềm kiểm tra danh tính Google và danh sách tài khoản được phép trước khi cho đọc hoặc ghi dữ liệu.</li>
-        <li>Bấm <strong>Deploy</strong> và sao chép <strong>Web app URL</strong> kết thúc bằng <code>/exec</code>. Mở URL bằng trình duyệt để kiểm tra. Kết quả đúng là thông tin phiên bản dịch vụ Bảo Lai HR và <code>needsSetup: false</code>.</li>
+        <li>Bấm <strong>Deploy</strong> và sao chép <strong>Web app URL</strong> kết thúc bằng <code>/exec</code>. Mở URL bằng trình duyệt để kiểm tra. Kết quả đúng là thông tin phiên bản dịch vụ Demo Quản lý nhân sự và <code>needsSetup: false</code>.</li>
       </ol>
       <p class="refs">Tham khảo <a href="https://developers.google.com/apps-script/guides/web#deploy_a_script_as_a_web_app">triển khai Web app</a> và <a href="https://developers.google.com/apps-script/manifest/web-app-api-executable">quyền truy cập và tài khoản thực thi</a>.</p>
     </section>
@@ -84,7 +84,7 @@
     <section id="connect">
       <h2>4. Kết nối phần mềm và cấp quyền cho người dùng</h2>
       <ol>
-        <li>Mở <strong>BaoLai.HR.exe</strong>. Trong <strong>Cài đặt</strong>, chọn <strong>Trực tuyến · Google</strong>.</li>
+        <li>Mở <strong>DemoQuanLyNhanSu.exe</strong>. Trong <strong>Cài đặt</strong>, chọn <strong>Trực tuyến · Google</strong>.</li>
         <li>Dán URL <code>/exec</code> vào ô <strong>Địa chỉ kết nối Google của công ty</strong>. Chọn <strong>Nhập file cấu hình đăng nhập Google…</strong> và mở JSON Desktop ở bước 1.</li>
         <li>Bấm <strong>Đăng nhập bằng Google</strong>. Đăng nhập bằng Gmail chủ kho trong trình duyệt rồi quay lại phần mềm. Vào <strong>Tài khoản</strong> để thêm Gmail của từng người và chọn vai trò thích hợp.</li>
         <li>Gửi riêng URL <code>/exec</code> và JSON Desktop cho những người được cấp quyền. Trên máy của họ, lặp lại bước kết nối và đăng nhập bằng Gmail riêng. Họ làm việc qua phần mềm, với quyền đã được cấp trong mục <strong>Tài khoản</strong>.</li>
@@ -95,7 +95,7 @@
     <section id="existing">
       <h2>Nếu đã có danh sách nhân viên trên Google Sheets</h2>
       <ol>
-        <li>Tạo kho Bảo Lai HR theo các bước trên. Kho có cấu trúc riêng để liên kết nhân viên, hợp đồng, công tác và tài liệu.</li>
+        <li>Tạo kho Demo Quản lý nhân sự theo các bước trên. Kho có cấu trúc riêng để liên kết nhân viên, hợp đồng, công tác và tài liệu.</li>
         <li>Trong Google Sheets đang dùng, chọn <strong>File → Download → Microsoft Excel (.xlsx)</strong>.</li>
         <li>Trong phần mềm, vào <strong>Nhân viên → Nhập Excel → Tải mẫu Excel</strong>. Chuyển các cột hồ sơ cần dùng vào mẫu, giữ mã nhân viên và họ tên. Chọn file đã điền rồi xác nhận nhập các dòng hợp lệ. Nếu có file <code>Ho-so-can-sua-…xlsx</code>, sửa theo các ô được đánh dấu và nhập lại file đó.</li>
       </ol>

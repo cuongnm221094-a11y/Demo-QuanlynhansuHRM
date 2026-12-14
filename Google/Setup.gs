@@ -25,13 +25,13 @@ function finishWorkspaceSetup_(){
   // Persist each created resource before any later Drive action can fail.
   // A resumed setup reuses these IDs, including after moving/sharing fails.
   var folderId=props.getProperty('DRIVE_FOLDER_ID'),folder;
-  if(!folderId){folder=DriveApp.createFolder('Bảo Lai HR - Dữ liệu dùng chung');folderId=folder.getId();props.setProperty('DRIVE_FOLDER_ID',folderId);}
+  if(!folderId){folder=DriveApp.createFolder('Demo Quản lý nhân sự - Dữ liệu dùng chung');folderId=folder.getId();props.setProperty('DRIVE_FOLDER_ID',folderId);}
   else folder=DriveApp.getFolderById(folderId);
   folder.setSharing(DriveApp.Access.PRIVATE,DriveApp.Permission.NONE);
   var sheetId=props.getProperty('SPREADSHEET_ID');
   if(!sheetId){
     var definitions=Object.keys(CLOUD_TABLES).map(function(kind,index){return {properties:{sheetId:index+1,title:CLOUD_TABLES[kind],hidden:kind==='meta'||kind==='requests'||kind==='staging',gridProperties:{rowCount:1000,columnCount:80,frozenRowCount:1}}};});
-    var created=Sheets.Spreadsheets.create({properties:{title:'Bảo Lai HR - Cơ sở dữ liệu',locale:'vi_VN',timeZone:'Asia/Bangkok'},sheets:definitions});
+    var created=Sheets.Spreadsheets.create({properties:{title:'Demo Quản lý nhân sự - Cơ sở dữ liệu',locale:'vi_VN',timeZone:'Asia/Bangkok'},sheets:definitions});
     sheetId=created.spreadsheetId;var map={};Object.keys(CLOUD_TABLES).forEach(function(kind,index){map[kind]=index+1;});
     props.setProperties({SPREADSHEET_ID:sheetId,SHEET_IDS:JSON.stringify(map)});
   }

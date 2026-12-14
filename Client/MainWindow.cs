@@ -15,7 +15,7 @@ using Microsoft.Win32;
 namespace BaoLai.Client;
 public partial class MainWindow:Window {
     readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(45)};
-    readonly string configPath=Environment.GetEnvironmentVariable("BAOLAI_CLIENT_CONFIG")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BaoLaiHR","client.json");
+    readonly string configPath=Environment.GetEnvironmentVariable("QLNS_CLIENT_CONFIG")??Environment.GetEnvironmentVariable("BAOLAI_CLIENT_CONFIG")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DemoQuanLyNhanSu","client.json");
     string url="http://127.0.0.1:5188",role="",username="",kind="employees";JsonObject rules=new();
     List<JsonObject> rows=[],employees=[];DataGrid table=new();TextBox search=new();ComboBox filter=new();TextBlock summary=new(),heading=new(),message=new();DockPanel workspace=new();StackPanel main=new();
     public MainWindow(){Style=(Style)Application.Current.FindResource(typeof(Window));Width=1320;Height=850;MinWidth=Math.Min(1000,SystemParameters.WorkArea.Width);MinHeight=Math.Min(550,SystemParameters.WorkArea.Height);MaxHeight=SystemParameters.WorkArea.Height;MaxWidth=SystemParameters.WorkArea.Width;WindowStartupLocation=WindowStartupLocation.CenterScreen;
@@ -53,15 +53,15 @@ public partial class MainWindow:Window {
         panel.Children.Add(Button("Đăng nhập / Thiết lập lần đầu",async()=>await Guard(async()=>{
             url=address.Text.Trim().TrimEnd('/');if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme is not("http" or "https"))throw new Exception("Địa chỉ máy chủ cần bắt đầu bằng http:// hoặc https://.");
             if(uri.Scheme=="http"&&!uri.IsLoopback&&MessageBox.Show("Kết nối HTTP từ xa chỉ nên dùng trong VPN mã hóa đã cấu hình. Tiếp tục khi máy này đang kết nối VPN tin cậy?","Kết nối máy chủ",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
-            JsonNode health;try{health=await Api("health");}catch when(uri.IsLoopback&&uri.Port==5188){var server=Path.Combine(AppContext.BaseDirectory,"server","BaoLai.Server.exe");if(!File.Exists(server))throw new Exception("Chưa kết nối được máy chủ. Chạy BaoLai.Server.exe hoặc kiểm tra địa chỉ.");Process.Start(new ProcessStartInfo(server){WorkingDirectory=Path.GetDirectoryName(server)!,UseShellExecute=false,CreateNoWindow=true});health=new JsonObject();for(int i=0;i<20;i++){await Task.Delay(500);try{health=await Api("health");break;}catch{if(i==19)throw new Exception("Không khởi động được máy chủ. Kiểm tra log hoặc cổng 5188.");}}}
-            if(!Version.TryParse(health["version"]?.ToString(),out var serverVersion)||serverVersion<new Version(2,2,0))throw new Exception("Các nghiệp vụ mới cần máy chủ 2.2. Trên laptop máy chủ, sao lưu dữ liệu, dừng bản cũ và mở server/BaoLai.Server.exe trong bộ 2.2 với cùng thư mục dữ liệu. Tài khoản hiện có được giữ nguyên.");
+            JsonNode health;try{health=await Api("health");}catch when(uri.IsLoopback&&uri.Port==5188){var server=Path.Combine(AppContext.BaseDirectory,"server","DemoQuanLyNhanSu.Server.exe");if(!File.Exists(server))throw new Exception("Chưa kết nối được máy chủ. Chạy máy chủ nội bộ hoặc kiểm tra địa chỉ.");Process.Start(new ProcessStartInfo(server){WorkingDirectory=Path.GetDirectoryName(server)!,UseShellExecute=false,CreateNoWindow=true});health=new JsonObject();for(int i=0;i<20;i++){await Task.Delay(500);try{health=await Api("health");break;}catch{if(i==19)throw new Exception("Không khởi động được máy chủ. Kiểm tra log hoặc cổng 5188.");}}}
+            if(!Version.TryParse(health["version"]?.ToString(),out var serverVersion)||serverVersion<new Version(2,2,0))throw new Exception("Các nghiệp vụ mới cần máy chủ phiên bản 2.2 trở lên. Hãy sao lưu dữ liệu và khởi động phiên bản mới với cùng thư mục dữ liệu.");
             await AuthenticateLocal(user.Text,pass.Password,health);
             SaveConnection(config=>{config["mode"]="legacy";config["server"]=url;});
             await OpenWorkspace();
         }),true));
         AddLoginActions(panel);
     }
-    void InstallClient(){var source=Environment.ProcessPath??throw new Exception("Không xác định được file chương trình.");var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","BaoLaiHR");Directory.CreateDirectory(folder);var target=Path.Combine(folder,"BaoLai.HR.exe");if(!Path.GetFullPath(source).Equals(Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))File.Copy(source,target,true);var type=Type.GetTypeFromProgID("WScript.Shell")??throw new Exception("Không tạo được shortcut trên Windows.");dynamic shell=Activator.CreateInstance(type)!;foreach(var location in new[]{Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.StartMenu)}){dynamic shortcut=shell.CreateShortcut(Path.Combine(location,"Bao Lai HR.lnk"));shortcut.TargetPath=target;shortcut.WorkingDirectory=folder;shortcut.Save();}var help=Path.Combine(AppContext.BaseDirectory,"THIET-LAP-GOOGLE.html");var targetHelp=Path.Combine(folder,"THIET-LAP-GOOGLE.html");if(File.Exists(help)&&!Path.GetFullPath(help).Equals(Path.GetFullPath(targetHelp),StringComparison.OrdinalIgnoreCase))File.Copy(help,targetHelp,true);MessageBox.Show(googleMode?"Đã cài ứng dụng và tạo shortcut. Dùng cùng địa chỉ kết nối Google trên các máy; mỗi người đăng nhập tài khoản được cấp quyền.":"Đã cài ứng dụng. Nhập địa chỉ máy chủ cũ để kết nối.","Cài đặt hoàn tất");}
+    void InstallClient(){var source=Environment.ProcessPath??throw new Exception("Không xác định được file chương trình.");var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","DemoQuanLyNhanSu");Directory.CreateDirectory(folder);var target=Path.Combine(folder,"DemoQuanLyNhanSu.exe");if(!Path.GetFullPath(source).Equals(Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase))File.Copy(source,target,true);var type=Type.GetTypeFromProgID("WScript.Shell")??throw new Exception("Không tạo được shortcut trên Windows.");dynamic shell=Activator.CreateInstance(type)!;foreach(var location in new[]{Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.StartMenu)}){dynamic shortcut=shell.CreateShortcut(Path.Combine(location,"Demo Quản lý nhân sự.lnk"));shortcut.TargetPath=target;shortcut.WorkingDirectory=folder;shortcut.Save();}var help=Path.Combine(AppContext.BaseDirectory,"THIET-LAP-GOOGLE.html");var targetHelp=Path.Combine(folder,"THIET-LAP-GOOGLE.html");if(File.Exists(help)&&!Path.GetFullPath(help).Equals(Path.GetFullPath(targetHelp),StringComparison.OrdinalIgnoreCase))File.Copy(help,targetHelp,true);MessageBox.Show(googleMode?"Đã cài ứng dụng và tạo shortcut. Dùng cùng địa chỉ kết nối Google trên các máy; mỗi người đăng nhập tài khoản được cấp quyền.":"Đã cài ứng dụng thành công.","Cài đặt hoàn tất");}
     sealed record PageData(List<JsonObject> Employees, List<JsonObject> Rows, JsonObject? Dashboard);
     int pageLoadSequence;
     bool renderingPage;
@@ -205,7 +205,7 @@ public partial class MainWindow:Window {
     }
     async Task Backup()
     {
-        var file = new SaveFileDialog { Filter = "Bản sao lưu|*.zip", FileName = "BaoLai-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".zip" };
+        var file = new SaveFileDialog { Filter = "Bản sao lưu|*.zip", FileName = "Demo-QLNS-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + ".zip" };
         if (file.ShowDialog() != true) return;
         if (googleMode && google != null) { await GoogleBackup(file.FileName); MessageBox.Show("Đã sao lưu dữ liệu Google và tài liệu Drive."); return; }
         using var res = await DataHttp.GetAsync(DataAddress + "/api/backup");
@@ -216,7 +216,7 @@ public partial class MainWindow:Window {
     async Task RestoreOfflineBackup()
     {
         if (!offlineMode || role != "admin") throw new Exception("Chỉ quản trị viên ở chế độ ngoại tuyến mới khôi phục bản sao cục bộ.");
-        var picker = new OpenFileDialog { Filter = "Bản sao lưu Bảo Lai HR|*.zip", CheckFileExists = true };
+        var picker = new OpenFileDialog { Filter = "Bản sao lưu Demo Quản lý nhân sự|*.zip", CheckFileExists = true };
         if (picker.ShowDialog(this) != true) return;
         var confirm = MessageBox.Show(this,
             "Khôi phục sẽ thay thế toàn bộ dữ liệu và tài liệu ngoại tuyến hiện tại bằng bản sao đã chọn.\n\nHệ thống sẽ tự động tạo bản sao dự phòng trước khi khôi phục, sau đó đưa bạn về màn hình đăng nhập. Tiếp tục?",

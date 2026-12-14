@@ -15,7 +15,7 @@ public partial class MainWindow {
     Border analytics=new();
     TextBlock listTitle=new(),resultCount=new(),emptyLabel=new(),breadcrumb=new();
     StackPanel emptyState=new();
-    Button addButton=new(),editButton=new(),importButton=new(),exportButton=new(),downloadButton=new();
+    Button addButton=new(),editButton=new(),importButton=new(),exportButton=new(),reportButton=new(),downloadButton=new();
     Button distributionButton=new();
     CheckBox contractColumns=new();
     bool showDistribution;
@@ -84,7 +84,7 @@ public partial class MainWindow {
         main=new StackPanel();DockPanel.SetDock(main,Dock.Top);workspace.Children.Add(main);
         var titleRow=new DockPanel();main.Children.Add(titleRow);var quick=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Top};DockPanel.SetDock(quick,Dock.Right);titleRow.Children.Add(quick);
         var refresh=Button("↻  Làm mới",async()=>await Guard(async()=>{if(googleMode)google?.ClearBrowseCache();await Load(kind);}));refresh.Margin=new Thickness(0,3,8,0);refresh.ToolTip="Làm mới dữ liệu (F5 hoặc Ctrl+R)";quick.Children.Add(refresh);addButton=Button("+  Thêm nhân viên",async()=>await Guard(async()=>{if(kind=="dashboard")await Load("employees");await Edit(null);}),true);addButton.Margin=new Thickness(0,3,0,0);addButton.ToolTip="Thêm mới (Ctrl+N)";quick.Children.Add(addButton);
-        distributionButton=Button("Phân bổ phòng ban",()=>{showDistribution=!showDistribution;UpdateAnalyticsVisibility();});distributionButton.Margin=new Thickness(0,3,8,0);quick.Children.Insert(0,distributionButton);
+        distributionButton=Button("Báo cáo & Thống kê",()=>{showDistribution=!showDistribution;UpdateAnalyticsVisibility();});distributionButton.Margin=new Thickness(0,3,8,0);quick.Children.Insert(0,distributionButton);
         var headings=new StackPanel();titleRow.Children.Add(headings);heading=Ui.Text("",27,"#18243D",true);headings.Children.Add(heading);summary=Ui.Text("",12,"#62718A");summary.Margin=new Thickness(0,6,0,22);headings.Children.Add(summary);
         cards=new UniformGrid{Columns=3,Margin=new Thickness(0,0,-10,13)};main.Children.Add(cards);
         analytics=new Border{Margin=new Thickness(0,0,0,18),Visibility=Visibility.Collapsed};main.Children.Add(analytics);
@@ -92,6 +92,7 @@ public partial class MainWindow {
         var listHead=new DockPanel{Margin=new Thickness(18,13,12,0)};DockPanel.SetDock(listHead,Dock.Top);listPanel.Children.Add(listHead);
         toolbar=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(toolbar,Dock.Right);listHead.Children.Add(toolbar);
         editButton=Button("Mở chi tiết",async()=>await Guard(()=>Edit(Selected()??throw new Exception("Chọn một dòng để mở chi tiết."))));toolbar.Children.Add(editButton);
+        reportButton=Button("↑  Báo cáo tổng hợp",async()=>await Guard(ExportSummaryReport));toolbar.Children.Add(reportButton);
         importButton=Button("↓  Nhập Excel",async()=>await Guard(Import));toolbar.Children.Add(importButton);exportButton=Button("↑  Xuất Excel",async()=>await Guard(Export));toolbar.Children.Add(exportButton);downloadButton=Button("Tải tài liệu",async()=>await Guard(Download));toolbar.Children.Add(downloadButton);
         foreach(Button b in toolbar.Children){b.FontSize=12;b.Padding=new Thickness(12,7,12,7);}
         listTitle=Ui.Text("",16,Ui.Ink,true);listTitle.Margin=new Thickness(0,0,8,8);
@@ -129,22 +130,22 @@ public partial class MainWindow {
     }
     Button NavButton(string key,string label,Action action){
         var glyph=key switch{"dashboard"=>"\uE80F","employees"=>"\uE716","contracts"=>"\uE8A5","statuses"=>"\uE8AB","discipline"=>"\uE7BA","salary"=>"\uE8D4","files"=>"\uE8B7","approvals"=>"\uE73E","tasks"=>"\uE9D5","organization"=>"\uE8D4","users"=>"\uE77B","audit"=>"\uE81C","rules"=>"\uE713","restore"=>"\uE777",_=>"\uE74E"};
-        var title=key switch{"dashboard"=>"Tổng quan","employees"=>"Nhân viên","statuses"=>"Công tác","contracts"=>"Hợp đồng","discipline"=>"Kỷ luật","approvals"=>"Phê duyệt","organization"=>"Tổ chức",_=>label};
+        var title=key switch{"dashboard"=>"Tổng quan","employees"=>"Nhân viên","statuses"=>"Công tác","contracts"=>"Hợp đồng","discipline"=>"Khen thưởng / Kỷ luật","approvals"=>"Phê duyệt","organization"=>"Tổ chức",_=>label};
         var row=new StackPanel{Orientation=Orientation.Horizontal};var icon=Ui.Icon(glyph,15,Ui.RailMuted);icon.Margin=new Thickness(0,0,9,0);row.Children.Add(icon);row.Children.Add(Ui.Text(title,12,Ui.RailText));
         var button=Button("",action);button.Content=row;button.Tag=key;button.Margin=new Thickness(0,0,0,2);button.Padding=new Thickness(9,6,9,6);button.MinHeight=32;button.HorizontalContentAlignment=HorizontalAlignment.Left;button.BorderThickness=new Thickness(0);button.Background=Brushes.Transparent;AutomationProperties.SetName(button,title);return button;
     }
     void UpdateNavigation(){foreach(var (key,b)in navigation){var active=key==kind;b.Background=active?Ui.Brush(Ui.RailActive):Brushes.Transparent;if(b.Content is StackPanel panel)foreach(TextBlock text in panel.Children){text.Foreground=Ui.Brush(active?"#B9F4E5":Ui.RailText);text.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;}}breadcrumb.Text="Nhân sự  /  "+(kind=="dashboard"?"Tổng quan":Schema.Names[kind]);}
     void UpdateAnalyticsVisibility(){
         var compact=ActualHeight<730;analytics.Visibility=kind=="dashboard"&&showDistribution?Visibility.Visible:Visibility.Collapsed;
-        distributionButton.Content=showDistribution?"Ẩn phân bổ":"Phân bổ phòng ban";
+        distributionButton.Content=showDistribution?"Ẩn báo cáo":"Báo cáo & Thống kê";
         summary.Visibility=compact?Visibility.Collapsed:Visibility.Visible;heading.Margin=new Thickness(0,0,0,compact?14:0);
         table.RowHeight=compact?39:45;
         foreach(Button button in cards.Children){button.Padding=compact?new Thickness(14,10,14,10):new Thickness(17,13,17,12);if(button.Content is Grid grid&&grid.Children[0] is StackPanel labels){((TextBlock)labels.Children[1]).FontSize=compact?24:28;labels.Children[2].Visibility=compact?Visibility.Collapsed:Visibility.Visible;}}
     }
     void SetPageActions(){
         UpdateNavigation();UpdateAnalyticsVisibility();addButton.Visibility=role=="viewer"||kind=="audit"?Visibility.Collapsed:Visibility.Visible;
-        addButton.Content=kind switch{"employees" or "dashboard"=>"+  Thêm nhân viên","contracts"=>"+  Lập hợp đồng","statuses"=>"+  Thay đổi công tác","salary"=>"+  Điều chỉnh lương","discipline"=>"+  Tạo vụ việc","files"=>"+  Thêm tài liệu",_=>"+  Thêm tài khoản"};
-        toolbar.Visibility=Visibility.Visible;editButton.Visibility=kind is "dashboard" or "employees"||IsEmployeeModule(kind)?Visibility.Collapsed:Visibility.Visible;importButton.Visibility=kind=="employees"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;exportButton.Visibility=role!="viewer"?Visibility.Visible:Visibility.Collapsed;downloadButton.Visibility=kind=="files"?Visibility.Visible:Visibility.Collapsed;departmentFilter.Visibility=kind is "users" or "audit"?Visibility.Collapsed:Visibility.Visible;
+        addButton.Content=kind switch{"employees" or "dashboard"=>"+  Thêm nhân viên","contracts"=>"+  Lập hợp đồng","statuses"=>"+  Thay đổi công tác","salary"=>"+  Điều chỉnh lương","discipline"=>"+  Khen thưởng / Kỷ luật","files"=>"+  Thêm tài liệu",_=>"+  Thêm tài khoản"};
+        toolbar.Visibility=Visibility.Visible;editButton.Visibility=kind is "dashboard" or "employees"||IsEmployeeModule(kind)?Visibility.Collapsed:Visibility.Visible;reportButton.Visibility=kind=="dashboard"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;importButton.Visibility=kind=="employees"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;exportButton.Visibility=role!="viewer"?Visibility.Visible:Visibility.Collapsed;downloadButton.Visibility=kind=="files"?Visibility.Visible:Visibility.Collapsed;departmentFilter.Visibility=kind is "users" or "audit"?Visibility.Collapsed:Visibility.Visible;
         distributionButton.Visibility=kind=="dashboard"?Visibility.Visible:Visibility.Collapsed;
         editButton.Content=kind=="employees"?"Mở hồ sơ":"Mở chi tiết";
         listTitle.Text=kind=="dashboard"?"Hàng đợi công việc":"Danh sách "+(kind=="employees"?"nhân viên":kind=="contracts"?"hợp đồng":kind=="users"?"tài khoản":"bản ghi");

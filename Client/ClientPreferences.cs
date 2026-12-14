@@ -8,7 +8,7 @@ namespace BaoLai.Client;
 internal enum StorageMode { Google, Local, Legacy }
 
 internal sealed record ClientPreferences(string AppName=ClientPreferences.DefaultName,byte[]? Logo=null,StorageMode? Mode=null) {
-    public const string DefaultName="Bảo Lai HR";
+    public const string DefaultName="Demo Quản lý nhân sự";
     static readonly JsonSerializerOptions Options=new(){Converters={new JsonStringEnumConverter<StorageMode>()}};
 
     public static ClientPreferences Load(string path){

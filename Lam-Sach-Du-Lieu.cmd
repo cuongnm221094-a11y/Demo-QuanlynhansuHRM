@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Bao Lai HR - Lam sach du lieu cuc bo
+title Demo Quan ly nhan su - Lam sach du lieu cuc bo
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0Reset-LocalData.ps1" %*
 set "resetResult=%ERRORLEVEL%"
 echo.

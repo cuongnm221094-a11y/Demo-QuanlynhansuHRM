@@ -198,7 +198,7 @@ public partial class MainWindow {
     async Task EditGoogleUser(JsonObject original){var form=new EditWindow("googleUsers",original,[],rules,false,async body=>{body["email"]=body["username"]?.DeepClone();await Api("users",HttpMethod.Post,body);}){Owner=this,Title="Cấp quyền tài khoản Google"};if(form.ShowDialog()==true)await Load("users");}
     async Task MigrateToGoogle(){
         if(!googleMode||role!="admin")throw new Exception("Cần đăng nhập Google bằng tài khoản quản trị.");
-        var picker=new OpenFileDialog{Filter="Bản sao Bảo Lai HR 2.x|*.zip"};if(picker.ShowDialog()!=true)return;
+        var picker=new OpenFileDialog{Filter="Bản sao Demo Quản lý nhân sự 2.x|*.zip"};if(picker.ShowDialog()!=true)return;
         using var zip=ZipFile.OpenRead(picker.FileName);var entry=zip.GetEntry("snapshot.json")??throw new Exception("Không tìm thấy snapshot.json trong bản sao 2.x.");
         if(entry.Length>20*1024*1024)throw new Exception("Dữ liệu bản sao lớn hơn 20 MB. Cần chuyển theo đợt để phù hợp giới hạn Google.");
         JsonObject snapshot;using(var reader=new StreamReader(entry.Open()))snapshot=JsonNode.Parse(await reader.ReadToEndAsync())!.AsObject();

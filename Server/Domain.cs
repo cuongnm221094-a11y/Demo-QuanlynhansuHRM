@@ -16,7 +16,7 @@ public static class Domain
 
     static readonly string[] MoneyFields =
     [
-        "currentSalary", "baseSalary", "kpi", "allowance", "insuranceSalary"
+        "currentSalary", "baseSalary", "kpi", "allowance", "insuranceSalary", "rewardAmount"
     ];
 
     public static string S(this JsonObject o, string k) => o[k]?.ToString().Trim() ?? "";
@@ -27,6 +27,28 @@ public static class Domain
         DateOnly.TryParseExact(o.S(k), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
             ? d
             : null;
+
+    public static string FormatTenure(DateOnly joinDate, DateOnly referenceDate)
+    {
+        if (joinDate > referenceDate) return "Chưa nhận việc";
+        var years = referenceDate.Year - joinDate.Year;
+        var months = referenceDate.Month - joinDate.Month;
+        var days = referenceDate.Day - joinDate.Day;
+        if (days < 0)
+        {
+            months--;
+            var prev = referenceDate.AddMonths(-1);
+            days += DateTime.DaysInMonth(prev.Year, prev.Month);
+        }
+        if (months < 0)
+        {
+            years--;
+            months += 12;
+        }
+        if (years > 0) return months > 0 ? $"{years} năm {months} tháng" : $"{years} năm";
+        if (months > 0) return days > 0 ? $"{months} tháng {days} ngày" : $"{months} tháng";
+        return $"{Math.Max(0, days)} ngày";
+    }
 
     public static string? Validate(string kind, JsonObject o, Store store, string id) =>
         Validate(kind, o, store, id, existingCodes: null);
@@ -167,6 +189,11 @@ public static class Domain
             result["overlap"] = hasOverlap ? "Cần kiểm tra chồng lấn" : "";
         }
 
+        if (kind == "discipline" && result.S("recordType") == "")
+        {
+            result["recordType"] = "Kỷ luật / Sự cố";
+        }
+
         if (kind == "employees")
         {
             var employeeId = o.S("id");
@@ -180,9 +207,12 @@ public static class Domain
                 .ThenBy(x => x.S("updatedAt"))
                 .ToList();
 
+            DateOnly? leaveDate = null;
             foreach (var change in changes)
             {
                 result["status"] = change.S("status");
+                if (change.S("status") == "Đã nghỉ" && change.D("effectiveDate") is DateOnly ld)
+                    leaveDate = ld;
                 if (change.S("department") != "")
                 {
                     result["department"] = change.S("department");
@@ -201,6 +231,13 @@ public static class Domain
                 if (b.AddYears(age) > Today) age--;
                 result["age"] = age;
                 result["birthMonth"] = b.Month;
+            }
+
+            if (o.D("joinDate") is DateOnly j)
+            {
+                var endRef = result.S("status") == "Đã nghỉ" && leaveDate is DateOnly leftAt && leftAt >= j ? leftAt : Today;
+                result["tenureDays"] = Math.Max(0, endRef.DayNumber - j.DayNumber);
+                result["tenure"] = FormatTenure(j, endRef);
             }
         }
 

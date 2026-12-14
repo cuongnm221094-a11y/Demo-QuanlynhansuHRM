@@ -13,6 +13,7 @@ public partial class MainWindow
     System.Windows.Controls.Primitives.UniformGrid cards = new();
     WrapPanel toolbar = new();
     ComboBox departmentFilter = new();
+    JsonObject? latestDashboard;
 
     static int ReminderPriority(JsonObject row) => row["category"]?.ToString() switch
     {
@@ -27,7 +28,8 @@ public partial class MainWindow
 
     void RenderDashboard(JsonObject dashboard)
     {
-        summary.Text = "Mở một nhắc việc để tới đúng hồ sơ hoặc nghiệp vụ.";
+        latestDashboard = dashboard;
+        summary.Text = "Mở một nhắc việc để tới đúng hồ sơ hoặc nghiệp vụ. Bấm Báo cáo & Thống kê để xem biểu đồ biến động nhân sự.";
         cards.Visibility = Visibility.Visible;
         AddMetric("Hồ sơ nhân sự", employees.Count, "Xem danh sách nhân viên", "\uE716", Ui.Accent, Ui.Mint, () => GoToFilteredPage("employees"));
         AddMetric("Hợp đồng sắp hết hạn", rows.Count(row => row["category"]?.ToString() == "Sắp hết hạn"), "Xem hợp đồng cần theo dõi", "\uE787", "#80501B", "#FFF2DC", () => GoToFilteredPage("contracts", "Sắp hết hạn"));
@@ -50,131 +52,137 @@ public partial class MainWindow
 
     void BuildAnalytics(JsonObject dashboard)
     {
-        var birthdays = (dashboard["birthdays"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-        var hasBirthdays = birthdays.Count > 0;
+        var host = new StackPanel();
+        analytics.Child = host;
 
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        if (hasBirthdays) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        analytics.Child = grid;
-
-        var departments = new StackPanel();
-        var departmentCard = Ui.Card(departments, new Thickness(18, 14, 18, 14));
-        departmentCard.Margin = new Thickness(0, 0, 14, 0);
-        grid.Children.Add(departmentCard);
-
+        // AMIS-style monthly headcount movement & payroll summary bar
         var activeCount = SafeInt(dashboard["active"]);
         var probationCount = SafeInt(dashboard["probation"]);
         var onLeaveCount = SafeInt(dashboard["onLeave"]);
-        var captionText = onLeaveCount > 0
-            ? $"Đang làm {activeCount:N0} · Thử việc {probationCount:N0} · Tạm nghỉ {onLeaveCount:N0}"
-            : $"Đang làm {activeCount:N0} · Thử việc {probationCount:N0}";
+        var newHires = SafeInt(dashboard["newHiresThisMonth"]);
+        var leftThisMonth = SafeInt(dashboard["leftThisMonth"]);
+        var turnover = dashboard["turnoverRate"]?.ToString() ?? "0";
+        var payrollRaw = role != "viewer" ? dashboard["totalPayroll"]?.ToString() ?? "" : "";
 
-        var title = new DockPanel();
-        departments.Children.Add(title);
-        var caption = Ui.Text(captionText, 10, "#62718A");
-        DockPanel.SetDock(caption, Dock.Right);
-        title.Children.Add(caption);
-        title.Children.Add(Ui.Text("Phân bổ phòng ban", 14, Ui.Ink, true));
-
-        var list = (dashboard["departments"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-        var total = list.Sum(x => SafeInt(x["count"]));
-        var top = list.Take(3).Select(x => (name: x["name"]?.ToString() ?? "", count: SafeInt(x["count"]))).ToList();
-        if (list.Count > 3) top.Add(("Phòng ban khác", list.Skip(3).Sum(x => SafeInt(x["count"]))));
-
-        foreach (var (name, count) in top)
+        var strip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        void Pill(string label, string value, string ink = Ui.Ink, string bg = "#FFFFFF")
         {
-            var line = new Grid { Margin = new Thickness(0, 9, 0, 0) };
-            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(135) });
-            line.ColumnDefinitions.Add(new ColumnDefinition());
-            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
-            departments.Children.Add(line);
-
-            var label = Ui.Text(name, 11, "#4F5F79");
-            label.TextTrimming = TextTrimming.CharacterEllipsis;
-            label.ToolTip = name;
-            line.Children.Add(label);
-
-            var track = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
-            Grid.SetColumn(track, 1);
-            line.Children.Add(track);
-            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1, count), GridUnitType.Star) });
-            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0, total - count), GridUnitType.Star) });
-            var bg = new Border { Background = Ui.Brush(Ui.Mint), CornerRadius = new CornerRadius(3) };
-            Grid.SetColumnSpan(bg, 2);
-            track.Children.Add(bg);
-            track.Children.Add(new Border { Background = Ui.Brush(Ui.Accent), CornerRadius = new CornerRadius(3) });
-
-            var number = Ui.Text(count.ToString("N0"), 11, "#34415A", true);
-            number.HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetColumn(number, 2);
-            line.Children.Add(number);
-        }
-
-        if (top.Count == 0)
-        {
-            var t = Ui.Text("Thêm hồ sơ để xem phân bổ nhân sự.", 12, "#62718A");
-            t.Margin = new Thickness(0, 25, 0, 10);
-            departments.Children.Add(t);
-        }
-
-        var focus = new StackPanel();
-        var focusCard = Ui.Card(focus, new Thickness(18, 14, 18, 14));
-        if (hasBirthdays) focusCard.Margin = new Thickness(0, 0, 14, 0);
-        Grid.SetColumn(focusCard, 1);
-        grid.Children.Add(focusCard);
-        focus.Children.Add(Ui.Text("Ưu tiên theo dõi", 14, Ui.Ink, true));
-
-        var groups = rows.GroupBy(x => x["category"]!.ToString()).OrderByDescending(g => g.Count()).Take(3).ToArray();
-        foreach (var group in groups)
-        {
-            var key = group.Key;
-            var row = new DockPanel();
-            var colors = Ui.StatusColors(key);
-            var count = Ui.Badge(group.Count().ToString(), colors.ink, colors.fill);
-            DockPanel.SetDock(count, Dock.Right);
-            row.Children.Add(count);
-            row.Children.Add(Ui.Text(key, 11, "#4F5F79"));
-
-            var button = Button("", () =>
+            var box = new StackPanel { Orientation = Orientation.Horizontal };
+            box.Children.Add(Ui.Text(label + ": ", 11, Ui.Muted));
+            box.Children.Add(Ui.Text(value, 11, ink, true));
+            strip.Children.Add(new Border
             {
-                departmentFilter.SelectedIndex = 0;
-                filter.SelectedItem = key;
-                search.Clear();
+                Background = Ui.Brush(bg),
+                BorderBrush = Ui.Brush(Ui.Line),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(10, 5, 10, 5),
+                Margin = new Thickness(0, 0, 8, 6),
+                Child = box
             });
-            button.Content = row;
-            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            button.Margin = new Thickness(0, 5, 0, 0);
-            button.Padding = new Thickness(9, 2, 9, 2);
-            button.MinHeight = 26;
-            button.Background = Ui.Brush("#FAFBFE");
-            button.BorderThickness = new Thickness(0);
-            focus.Children.Add(button);
+        }
+        Pill("Đang làm", activeCount.ToString("N0"), Ui.Accent, Ui.Mint);
+        Pill("Thử việc", probationCount.ToString("N0"), "#80501B", "#FFF2DC");
+        if (onLeaveCount > 0) Pill("Tạm nghỉ", onLeaveCount.ToString("N0"), "#506574");
+        Pill("Mới tháng này", "+" + newHires.ToString("N0"), "#087A5A", "#E9F8F1");
+        Pill("Nghỉ tháng này", "-" + leftThisMonth.ToString("N0") + $" ({turnover}%)", leftThisMonth > 0 ? "#A23434" : "#506574", leftThisMonth > 0 ? "#FFF0F0" : "#FFFFFF");
+        if (payrollRaw.Length > 0 && decimal.TryParse(payrollRaw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var payrollVal) && payrollVal > 0)
+            Pill("Quỹ lương hiện hành", Ui.FormatValue("currentSalary", payrollRaw) + " đ", Ui.Accent, Ui.Mint);
+        host.Children.Add(strip);
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+        host.Children.Add(grid);
+
+        void RenderBars(StackPanel panel, List<(string Name, int Count)> items, int total)
+        {
+            foreach (var (name, count) in items)
+            {
+                var line = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(122) });
+                line.ColumnDefinitions.Add(new ColumnDefinition());
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+                panel.Children.Add(line);
+
+                var label = Ui.Text(name, 11, "#4F5F79");
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                label.ToolTip = name;
+                line.Children.Add(label);
+
+                var track = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+                Grid.SetColumn(track, 1);
+                line.Children.Add(track);
+                track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1, count), GridUnitType.Star) });
+                track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0, total - count), GridUnitType.Star) });
+                var bg = new Border { Background = Ui.Brush(Ui.Mint), CornerRadius = new CornerRadius(3) };
+                Grid.SetColumnSpan(bg, 2);
+                track.Children.Add(bg);
+                if (count > 0) track.Children.Add(new Border { Background = Ui.Brush(Ui.Accent), CornerRadius = new CornerRadius(3) });
+
+                var number = Ui.Text(count.ToString("N0"), 11, "#34415A", true);
+                number.HorizontalAlignment = HorizontalAlignment.Right;
+                Grid.SetColumn(number, 2);
+                line.Children.Add(number);
+            }
         }
 
-        if (groups.Length == 0)
+        // Column 1: Department distribution
+        var departments = new StackPanel();
+        var departmentCard = Ui.Card(departments, new Thickness(16, 13, 16, 13));
+        departmentCard.Margin = new Thickness(0, 0, 12, 0);
+        grid.Children.Add(departmentCard);
+        departments.Children.Add(Ui.Text("Phân bổ phòng ban", 14, Ui.Ink, true));
+
+        var deptList = (dashboard["departments"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+        var deptTotal = deptList.Sum(x => SafeInt(x["count"]));
+        var topDepts = deptList.Take(4).Select(x => (name: x["name"]?.ToString() ?? "", count: SafeInt(x["count"]))).ToList();
+        if (deptList.Count > 4) topDepts.Add(("Phòng ban khác", deptList.Skip(4).Sum(x => SafeInt(x["count"]))));
+        if (topDepts.Count > 0) RenderBars(departments, topDepts, Math.Max(1, deptTotal));
+        else departments.Children.Add(new TextBlock { Text = "Thêm hồ sơ để xem phân bổ nhân sự.", FontSize = 12, Foreground = Ui.Brush("#62718A"), Margin = new Thickness(0, 18, 0, 6) });
+
+        // Column 2: AMIS-style Seniority (Tenure) & Contract structure
+        var structure = new StackPanel();
+        var structureCard = Ui.Card(structure, new Thickness(16, 13, 16, 13));
+        structureCard.Margin = new Thickness(0, 0, 12, 0);
+        Grid.SetColumn(structureCard, 1);
+        grid.Children.Add(structureCard);
+
+        var tenureList = (dashboard["tenureGroups"] as JsonArray)?.OfType<JsonObject>()
+            .Select(x => (name: x["name"]?.ToString() ?? "", count: SafeInt(x["count"]))).ToList() ?? [];
+        var tenureTotal = tenureList.Sum(x => x.count);
+        if (tenureTotal > 0)
         {
-            var t = Ui.Text("Mọi nhắc việc đã được xử lý.", 12, "#087A5A");
-            t.Margin = new Thickness(0, 25, 0, 10);
-            focus.Children.Add(t);
+            structure.Children.Add(Ui.Text("Cơ cấu thâm niên", 14, Ui.Ink, true));
+            RenderBars(structure, tenureList, tenureTotal);
+        }
+        else
+        {
+            var contracts = (dashboard["contractTypes"] as JsonArray)?.OfType<JsonObject>()
+                .Select(x => (name: x["name"]?.ToString() ?? "", count: SafeInt(x["count"]))).Take(4).ToList() ?? [];
+            structure.Children.Add(Ui.Text("Cơ cấu hợp đồng", 14, Ui.Ink, true));
+            if (contracts.Count > 0) RenderBars(structure, contracts, Math.Max(1, contracts.Sum(x => x.count)));
+            else structure.Children.Add(new TextBlock { Text = "Khai báo ngày vào làm để xem cơ cấu thâm niên.", FontSize = 12, Foreground = Ui.Brush("#62718A"), Margin = new Thickness(0, 18, 0, 6), TextWrapping = TextWrapping.Wrap });
         }
 
-        if (hasBirthdays)
-        {
-            var bdayPanel = new StackPanel();
-            var bdayCard = Ui.Card(bdayPanel, new Thickness(18, 14, 18, 14));
-            Grid.SetColumn(bdayCard, 2);
-            grid.Children.Add(bdayCard);
+        // Column 3: Priority focus + Birthdays this month
+        var rightCol = new StackPanel();
+        var rightCard = Ui.Card(rightCol, new Thickness(16, 13, 16, 13));
+        Grid.SetColumn(rightCard, 2);
+        grid.Children.Add(rightCard);
 
+        var birthdays = (dashboard["birthdays"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+        if (birthdays.Count > 0)
+        {
             var bdayHead = new DockPanel();
-            bdayPanel.Children.Add(bdayHead);
+            rightCol.Children.Add(bdayHead);
             var bdayBadge = Ui.Badge(birthdays.Count.ToString(), Ui.Accent, Ui.Mint);
             DockPanel.SetDock(bdayBadge, Dock.Right);
             bdayHead.Children.Add(bdayBadge);
             bdayHead.Children.Add(Ui.Text("Sinh nhật tháng này", 14, Ui.Ink, true));
 
-            foreach (var person in birthdays.Take(3))
+            foreach (var person in birthdays.Take(4))
             {
                 var empId = person["employeeId"]?.ToString() ?? "";
                 var row = new DockPanel();
@@ -190,14 +198,68 @@ public partial class MainWindow
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 button.Margin = new Thickness(0, 5, 0, 0);
                 button.Padding = new Thickness(9, 2, 9, 2);
-                button.MinHeight = 26;
+                button.MinHeight = 25;
                 button.Background = Ui.Brush("#FAFBFE");
                 button.BorderThickness = new Thickness(0);
-                bdayPanel.Children.Add(button);
+                rightCol.Children.Add(button);
+            }
+        }
+        else
+        {
+            rightCol.Children.Add(Ui.Text("Ưu tiên theo dõi", 14, Ui.Ink, true));
+            var groups = rows.GroupBy(x => x["category"]!.ToString()).OrderByDescending(g => g.Count()).Take(3).ToArray();
+            foreach (var group in groups)
+            {
+                var key = group.Key;
+                var row = new DockPanel();
+                var colors = Ui.StatusColors(key);
+                var count = Ui.Badge(group.Count().ToString(), colors.ink, colors.fill);
+                DockPanel.SetDock(count, Dock.Right);
+                row.Children.Add(count);
+                row.Children.Add(Ui.Text(key, 11, "#4F5F79"));
+
+                var button = Button("", () =>
+                {
+                    departmentFilter.SelectedIndex = 0;
+                    filter.SelectedItem = key;
+                    search.Clear();
+                });
+                button.Content = row;
+                button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                button.Margin = new Thickness(0, 5, 0, 0);
+                button.Padding = new Thickness(9, 2, 9, 2);
+                button.MinHeight = 25;
+                button.Background = Ui.Brush("#FAFBFE");
+                button.BorderThickness = new Thickness(0);
+                rightCol.Children.Add(button);
+            }
+            if (groups.Length == 0)
+            {
+                var t = Ui.Text("Mọi nhắc việc đã được xử lý.", 12, "#087A5A");
+                t.Margin = new Thickness(0, 18, 0, 6);
+                rightCol.Children.Add(t);
             }
         }
 
         UpdateAnalyticsVisibility();
+    }
+
+    async Task ExportSummaryReport()
+    {
+        if (role == "viewer") throw new Exception("Tài khoản chỉ xem chưa có quyền xuất báo cáo tổng hợp.");
+        var dashboard = latestDashboard ?? (await BrowseApi("workspace")).AsObject();
+        var file = new SaveFileDialog
+        {
+            Filter = "Báo cáo Excel|*.xlsx",
+            FileName = "Bao-cao-nhan-su-" + DateTime.Now.ToString("yyyyMMdd") + ".xlsx"
+        };
+        if (file.ShowDialog() != true) return;
+        var staffCopy = employees.ToList();
+        var remindersCopy = rows.ToList();
+        var isPrivileged = role != "viewer";
+        var appName = preferences.AppName;
+        await Task.Run(() => DossierExport.WriteSummaryReport(file.FileName, dashboard, staffCopy, remindersCopy, isPrivileged, appName));
+        MessageBox.Show(this, "Đã xuất báo cáo nhân sự tổng hợp (7 trang tính).", preferences.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     Task OpenProfile(string id, string? section = null, string? recordId = null) => ShowProfile(id, section, recordId);

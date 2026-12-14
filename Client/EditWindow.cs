@@ -57,7 +57,7 @@ public class EditWindow : Window
         var badge = new Border { Background = Brush(readOnly ? "#EEF2F6" : Ui.Mint), CornerRadius = new CornerRadius(5), Padding = new Thickness(9, 4, 9, 4), HorizontalAlignment = HorizontalAlignment.Right,
             Child = new TextBlock { Text = readOnly ? "CHỈ XEM" : "BIỂU MẪU", FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Brush(readOnly ? "#62718A" : Ui.Accent) } };
         DockPanel.SetDock(badge, Dock.Right); headingRow.Children.Add(badge);
-        headingRow.Children.Add(new TextBlock { Text = "BẢO LAI  /  QUẢN LÝ NHÂN SỰ", Foreground = Brush("#62718A"), FontSize = 10, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        headingRow.Children.Add(new TextBlock { Text = "DEMO QUẢN LÝ NHÂN SỰ  /  HỒ SƠ & NGHIỆP VỤ", Foreground = Brush("#62718A"), FontSize = 10, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         headerContent.Children.Add(headingRow);
         var title = new TextBlock { FontSize = compact ? 21 : 25, FontWeight = FontWeights.SemiBold, Foreground = Brush(Ui.Ink), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, compact ? 0 : 7) };
         title.SetBinding(TextBlock.TextProperty, new Binding(nameof(Title)) { Source = this }); headerContent.Children.Add(title);
@@ -138,7 +138,12 @@ public class EditWindow : Window
                 sectionFields.Add((panel, f.Type is "memo" or "employee" || f.Key == "address"));
             }
             layouts.Add((grid, sectionFields));
-            if (!readOnly && ((kind == "employees" && group.Key == "Thử việc") || (kind is "contracts" or "contractFlow" && group.Key == "Thời hạn & hiệu lực") || (kind is "salary" or "salaryFlow" or "transferFlow" or "contractFlow" && group.Key == "Thu nhập & phụ cấp")))
+            if (!readOnly && ((kind == "employees" && group.Key == "Thử việc")
+                || (kind is "contracts" or "contractFlow" && group.Key is "Thông tin hợp đồng" or "Thời hạn & hiệu lực")
+                || (kind is "transferFlow" && group.Key == "Thông tin thay đổi công tác")
+                || (kind is "leaveFlow" && group.Key == "Quyết định nghỉ việc")
+                || (kind is "discipline" or "disciplineFlow" && group.Key == "Quyết định & xử lý")
+                || (kind is "salary" or "salaryFlow" or "transferFlow" or "contractFlow" && group.Key == "Thu nhập & phụ cấp")))
             {
                 var suggestions = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) }; sectionContent.Children.Add(suggestions);
                 void AddSuggestion(string label, Action calculate)
@@ -159,6 +164,20 @@ public class EditWindow : Window
                     var (kpi, allowance) = Calculations.Salary(total, basic, rate);
                     Set("kpi", kpi.ToString(CultureInfo.InvariantCulture));
                     Set("allowance", allowance.ToString(CultureInfo.InvariantCulture));
+                });
+                else if (group.Key == "Thông tin hợp đồng") AddSuggestion("Sinh số hợp đồng tự động", () =>
+                {
+                    var stamp = DateTime.Now.ToString("yyyyMM", CultureInfo.InvariantCulture);
+                    var suffix = Random.Shared.Next(100, 999);
+                    var prefix = Value("type") == "Phụ lục" ? "PLHD" : Value("type") == "Thử việc" ? "HDTV" : "HDLD";
+                    Set("number", $"{prefix}-{stamp}-{suffix}");
+                });
+                else if (group.Key is "Thông tin thay đổi công tác" or "Quyết định nghỉ việc" or "Quyết định & xử lý") AddSuggestion("Sinh số quyết định tự động", () =>
+                {
+                    var stamp = DateTime.Now.ToString("yyyyMM", CultureInfo.InvariantCulture);
+                    var suffix = Random.Shared.Next(100, 999);
+                    var prefix = kind == "leaveFlow" ? "QDNV" : kind is "discipline" or "disciplineFlow" ? (Value("recordType") == "Khen thưởng" ? "QDKT" : "QDKL") : "QDCT";
+                    Set("number", $"{prefix}-{stamp}-{suffix}");
                 });
                 else if (kind == "employees") AddSuggestion("Tính ngày hết thử việc", () =>
                 {
@@ -212,7 +231,7 @@ public class EditWindow : Window
     static string FormTitle(string kind) => kind switch
     {
         "personal" => "Thông tin cá nhân", "contractFlow" => "Hợp đồng & liên kết hồ sơ", "transferFlow" => "Thay đổi công tác", "leaveFlow" => "Ghi nhận nghỉ việc",
-        "salaryFlow" => "Điều chỉnh lương", "disciplineFlow" => "Ghi nhận kỷ luật", "rules" => "Quy tắc tính", "password" => "Đổi mật khẩu", "upload" => "Liên kết tài liệu",
+        "salaryFlow" => "Điều chỉnh lương", "disciplineFlow" => "Khen thưởng & Kỷ luật", "rules" => "Quy tắc tính", "password" => "Đổi mật khẩu", "upload" => "Liên kết tài liệu",
         _ => Schema.Names.GetValueOrDefault(kind, "Chi tiết")
     };
     static string FormDescription(string kind) => kind switch
@@ -252,7 +271,7 @@ public class EditWindow : Window
         };
         return kind switch
         {
-            "discipline" or "disciplineFlow" => key is "title" or "eventDate" ? "Thông tin vụ việc" : "Quyết định & xử lý",
+            "discipline" or "disciplineFlow" => key is "recordType" or "title" or "eventDate" ? "Thông tin khen thưởng / vụ việc" : "Quyết định & xử lý",
             "leaveFlow" => "Quyết định nghỉ việc", "statuses" => "Tình trạng & công tác", "users" => "Thông tin tài khoản",
             "password" => "Thông tin bảo mật", "rules" => "Cấu hình tính toán", _ => "Thông tin chi tiết"
         };

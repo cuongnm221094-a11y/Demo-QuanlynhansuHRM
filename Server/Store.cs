@@ -14,9 +14,10 @@ public sealed class Store
 
     internal static string ResolveRoot(IConfiguration config, string? localRoot = null) =>
         localRoot
+        ?? Environment.GetEnvironmentVariable("QLNS_DATA")
         ?? Environment.GetEnvironmentVariable("BAOLAI_DATA")
         ?? config["DataDirectory"]
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BaoLaiHR", "Server");
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DemoQuanLyNhanSu", "Server");
 
     public Store(IConfiguration config, string? localRoot = null)
     {

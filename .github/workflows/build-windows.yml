@@ -23,6 +23,6 @@ jobs:
       - name: Upload Windows package
         uses: actions/upload-artifact@v7
         with:
-          path: dist/BaoLai-HR-*-win-x64.zip
+          path: dist/Demo-QuanLyNhanSu-*-win-x64.zip
           archive: false
           if-no-files-found: error

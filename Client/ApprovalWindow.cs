@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json.Nodes;
@@ -57,7 +57,7 @@ public sealed class ApprovalWindow : Window {
     }
     static Style WrapStyle(){var style=new Style(typeof(TextBlock));style.Setters.Add(new Setter(TextBlock.TextWrappingProperty,TextWrapping.Wrap));style.Setters.Add(new Setter(TextBlock.FontSizeProperty,12.0));return style;}
     static string S(JsonObject value,string key)=>value[key]?.ToString()??"";
-    Button Button(string label,Func<Task> action,bool primary=false){var b=new Button{Content=label,Background=primary?Ui.Brush("#465FFF"):Brushes.White,Foreground=primary?Brushes.White:Ui.Brush("#18243D"),Margin=new Thickness(0,0,8,0)};b.Click+=async(_,_)=>{try{await action();}catch(Exception ex){ShowMessage(ex.Message,true);}};return b;}
+    Button Button(string label,Func<Task> action,bool primary=false){var b=new Button{Content=label,Background=primary?Ui.Brush(Ui.Accent):Brushes.White,Foreground=primary?Brushes.White:Ui.Brush("#18243D"),Margin=new Thickness(0,0,8,0)};b.Click+=async(_,_)=>{try{await action();}catch(Exception ex){ShowMessage(ex.Message,true);}};return b;}
     void ShowMessage(string message,bool error=false){feedback.Text=message;feedback.Foreground=Ui.Brush(error?"#B23737":"#087A5A");}
     public async Task Reload(){
         if(role=="viewer")throw new InvalidOperationException("Tài khoản chỉ xem không có quyền truy cập đề xuất.");
@@ -109,7 +109,7 @@ public sealed class ApprovalWindow : Window {
         detail.Children.Add(new TextBlock{Text="Cột trước thay đổi lưu thông tin tại thời điểm lập đề xuất. Nếu hồ sơ hiện tại đã thay đổi, cần lập lại đề xuất trước khi duyệt.",FontSize=11,Foreground=Ui.Brush("#62718A"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,14)});
         var data=row["data"]?.AsObject()??new JsonObject();
         detail.Children.Add(ApprovalPresentation.Changes(S(row,"operation"),data,row["before"] as JsonObject??current,row["recordBefore"] as JsonObject??original));
-        detail.Children.Add(new TextBlock{Text=ApprovalPresentation.Impact(S(row,"operation"),data,S(row,"status")=="Chờ duyệt"),FontSize=12,TextWrapping=TextWrapping.Wrap,Foreground=Ui.Brush("#465FFF"),Margin=new Thickness(0,14,0,14)});
+        detail.Children.Add(new TextBlock{Text=ApprovalPresentation.Impact(S(row,"operation"),data,S(row,"status")=="Chờ duyệt"),FontSize=12,TextWrapping=TextWrapping.Wrap,Foreground=Ui.Brush(Ui.Accent),Margin=new Thickness(0,14,0,14)});
         if(S(row,"comment")!=""){detail.Children.Add(Ui.Text("Ý kiến xử lý",13,bold:true));detail.Children.Add(new TextBlock{Text=S(row,"comment"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,16)});}
         if(openEmployee!=null){var open=Button("Mở hồ sơ nhân viên",()=>openEmployee(S(row,"employeeId"),S(row,"id")));open.HorizontalAlignment=HorizontalAlignment.Left;open.Margin=new Thickness(0,0,0,14);detail.Children.Add(open);}
         if(S(row,"status")!="Chờ duyệt")return;
@@ -138,13 +138,13 @@ public sealed class ApprovalWindow : Window {
 
 internal static class ApprovalPresentation {
     static string S(JsonObject? value,string key)=>value?[key]?.ToString()??"";
-    public static string OperationName(string operation)=>operation switch{"contract"=>"Ký / cập nhật hợp đồng","transfer"=>"Điều chuyển / bổ nhiệm","salary"=>"Điều chỉnh lương","leave"=>"Ghi nhận nghỉ việc","discipline"=>"Ghi nhận kỷ luật / sự cố",_=>"Đề xuất nhân sự"};
+    public static string OperationName(string operation)=>operation switch{"contract"=>"Ký / cập nhật hợp đồng","transfer"=>"Điều chuyển / bổ nhiệm","salary"=>"Điều chỉnh lương","leave"=>"Ghi nhận nghỉ việc","discipline"=>"Ghi nhận khen thưởng / kỷ luật",_=>"Đề xuất nhân sự"};
     public static string Stamp(string value)=>DateTimeOffset.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.None,out var stamp)?stamp.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm"):value;
     static string Display(Field field,string value)=>value==""?"—":Ui.FormatValue(field.Key,value)+(field.Type=="money"?" đ":"");
     public static Grid Changes(string operation,JsonObject data,JsonObject current,JsonObject? original=null){
         var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1.1,GridUnitType.Star)});grid.ColumnDefinitions.Add(new ColumnDefinition());grid.ColumnDefinitions.Add(new ColumnDefinition());
         void Row(string label,string before,string after,bool header=false){var index=grid.RowDefinitions.Count;grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});var changed=before!=after;
-            foreach(var (text,column) in new[]{(label,0),(before,1),(after,2)}){var block=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,FontSize=header?11:12,FontWeight=header||column==2&&changed?FontWeights.SemiBold:FontWeights.Normal,Foreground=Ui.Brush(column==2&&changed?"#465FFF":column==0?"#62718A":"#18243D")};var cell=new Border{Child=block,Background=header?Ui.Brush("#F5F7FB"):Brushes.Transparent,BorderBrush=Ui.Brush("#E5EAF3"),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(8,10,8,10)};Grid.SetRow(cell,index);Grid.SetColumn(cell,column);grid.Children.Add(cell);}}
+            foreach(var (text,column) in new[]{(label,0),(before,1),(after,2)}){var block=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,FontSize=header?11:12,FontWeight=header||column==2&&changed?FontWeights.SemiBold:FontWeights.Normal,Foreground=Ui.Brush(column==2&&changed?Ui.Accent:column==0?"#62718A":"#18243D")};var cell=new Border{Child=block,Background=header?Ui.Brush("#F5F7FB"):Brushes.Transparent,BorderBrush=Ui.Brush("#E5EAF3"),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(8,10,8,10)};Grid.SetRow(cell,index);Grid.SetColumn(cell,column);grid.Children.Add(cell);}}
         Row("Thông tin","Trước thay đổi","Nội dung đề xuất",true);
         if(operation=="leave")Row("Trạng thái",S(current,"status"),"Đã nghỉ");
         foreach(var field in Schema.Get(operation+"Flow").DistinctBy(x=>x.Key)){
@@ -177,10 +177,10 @@ internal sealed class WorkflowReviewWindow : Window {
         var modes=new StackPanel{Margin=new Thickness(0,0,0,14)};footer.Children.Add(modes);
         var apply=new RadioButton{Content="Lưu và áp dụng nghiệp vụ",IsChecked=role=="admin",Margin=new Thickness(0,0,0,10),GroupName="WorkflowMode",Visibility=role=="admin"?Visibility.Visible:Visibility.Collapsed};modes.Children.Add(apply);
         var propose=new RadioButton{Content=role=="admin"?"Lưu thành đề xuất chờ phê duyệt":"Gửi đề xuất cho quản trị viên phê duyệt",IsChecked=role!="admin",GroupName="WorkflowMode"};modes.Children.Add(propose);
-        var impact=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=Ui.Brush("#465FFF"),Margin=new Thickness(0,0,0,16)};footer.Children.Add(impact);
+        var impact=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=Ui.Brush(Ui.Accent),Margin=new Thickness(0,0,0,16)};footer.Children.Add(impact);
         var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};footer.Children.Add(actions);
         var back=new Button{Content="Quay lại chỉnh sửa",IsCancel=true,Margin=new Thickness(0,0,10,0)};back.Click+=(_,_)=>DialogResult=false;actions.Children.Add(back);
-        var confirm=new Button{IsDefault=true,Background=Ui.Brush("#465FFF"),Foreground=Brushes.White,BorderBrush=Ui.Brush("#465FFF"),MinWidth=150,Margin=new Thickness(0)};actions.Children.Add(confirm);
+        var confirm=new Button{IsDefault=true,Background=Ui.Brush(Ui.Accent),Foreground=Brushes.White,BorderBrush=Ui.Brush(Ui.Accent),MinWidth=150,Margin=new Thickness(0)};actions.Children.Add(confirm);
         void Update(){SubmitForApproval=role!="admin"||propose.IsChecked==true;confirm.Content=SubmitForApproval?"Xác nhận gửi duyệt":"Xác nhận áp dụng";impact.Text=ApprovalPresentation.Impact(operation,data,SubmitForApproval);}
         apply.Checked+=(_,_)=>Update();propose.Checked+=(_,_)=>Update();confirm.Click+=(_,_)=>{Update();DialogResult=true;};Update();
         var comparison=ApprovalPresentation.Changes(operation,data,current,original);root.Children.Add(Ui.Card(new ScrollViewer{Content=comparison,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled},new Thickness(16)));

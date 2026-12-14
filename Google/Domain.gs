@@ -31,7 +31,7 @@ var Domain = (function () {
     for (var i = 0; i < dates.length; i++) if (s(o, dates[i]) && !d(o, dates[i])) return 'Ngày ' + dates[i] + ' cần có dạng yyyy-MM-dd.';
     if (d(o, 'birthDate') && d(o, 'birthDate') > today()) return 'Ngày sinh không được ở tương lai.';
     if (d(o, 'probationEnd') && d(o, 'probationStart') && d(o, 'probationEnd') < d(o, 'probationStart')) return 'Ngày hết thử việc phải từ ngày bắt đầu trở đi.';
-    var money = ['currentSalary', 'baseSalary', 'kpi', 'allowance', 'insuranceSalary'];
+    var money = ['currentSalary', 'baseSalary', 'kpi', 'allowance', 'insuranceSalary', 'rewardAmount'];
     for (var j = 0; j < money.length; j++) if (s(o, money[j]) && (!Number.isFinite(number(s(o, money[j]))) || number(s(o, money[j])) < 0)) return 'Giá trị ' + money[j] + ' phải là số không âm.';
     if (kind === 'contracts') {
       if (['Thử việc', 'Xác định thời hạn', 'Không xác định thời hạn', 'Phụ lục'].indexOf(s(o, 'type')) < 0) return 'Loại hợp đồng không hợp lệ.';
@@ -47,6 +47,21 @@ var Domain = (function () {
     if (kind === 'discipline' && (!s(o, 'title') || !d(o, 'eventDate'))) return 'Cần nội dung vụ việc và ngày xảy ra.';
     if (kind === 'salary' && !d(o, 'effectiveDate')) return 'Cần ngày hiệu lực của mức lương.';
     return null;
+  }
+  function formatTenure(joinStr, refStr) {
+    if (joinStr > refStr) return 'Chưa nhận việc';
+    var jy = Number(joinStr.slice(0, 4)), jm = Number(joinStr.slice(5, 7)), jd = Number(joinStr.slice(8, 10));
+    var ry = Number(refStr.slice(0, 4)), rm = Number(refStr.slice(5, 7)), rd = Number(refStr.slice(8, 10));
+    var years = ry - jy, months = rm - jm, days = rd - jd;
+    if (days < 0) {
+      months--;
+      var prevDays = new Date(Date.UTC(ry, rm - 1, 0)).getUTCDate();
+      days += prevDays;
+    }
+    if (months < 0) { years--; months += 12; }
+    if (years > 0) return months > 0 ? years + ' năm ' + months + ' tháng' : years + ' năm';
+    if (months > 0) return days > 0 ? months + ' tháng ' + days + ' ngày' : months + ' tháng';
+    return Math.max(0, days) + ' ngày';
   }
   function contractState(o) {
     if (s(o, 'type') === 'Phụ lục') return 'Phụ lục';
@@ -69,11 +84,16 @@ var Domain = (function () {
         return s(x, 'type') !== 'Phụ lục' && s(x, 'id') !== s(o, 'id') && s(x, 'employeeId') === s(o, 'employeeId') && s(x, 'signed') === 'Đã ký' && s(o, 'signed') === 'Đã ký' && contractState(x) !== 'Đã chấm dứt' && contractState(o) !== 'Đã chấm dứt' && (d(x, 'startDate') || '9999-12-31') <= contractEnd(o) && (d(o, 'startDate') || '9999-12-31') <= contractEnd(x);
       }) ? 'Cần kiểm tra chồng lấn' : '';
     }
+    if (s(o, 'kind') === 'discipline' && !s(result, 'recordType')) {
+      result.recordType = 'Kỷ luật / Sự cố';
+    }
     if (s(o, 'kind') === 'employees') {
       var changes = (statuses || db.records('statuses')).filter(function (x) { return s(x, 'employeeId') === s(o, 'id') && d(x, 'effectiveDate') && d(x, 'effectiveDate') <= today(); });
       changes.sort(function (a, b) { return compare(s(a, 'effectiveDate'), s(b, 'effectiveDate')) || compare(s(a, 'updatedAt'), s(b, 'updatedAt')); });
+      var leaveDate = null;
       changes.forEach(function (change) {
         result.status = s(change, 'status');
+        if (s(change, 'status') === 'Đã nghỉ' && d(change, 'effectiveDate')) leaveDate = d(change, 'effectiveDate');
         if (s(change, 'department')) { result.department = s(change, 'department'); result.departmentId = s(change, 'departmentId'); }
         if (s(change, 'position')) { result.position = s(change, 'position'); result.positionId = s(change, 'positionId'); }
       });
@@ -83,6 +103,11 @@ var Domain = (function () {
         if (!date(anniversary) && birth.slice(5) === '02-29') anniversary = String(year).padStart(4, '0') + '-02-28';
         if (anniversary > today()) age--;
         result.age = age; result.birthMonth = Number(birth.slice(5, 7));
+      }
+      if (d(o, 'joinDate')) {
+        var join = d(o, 'joinDate'), endRef = result.status === 'Đã nghỉ' && leaveDate && leaveDate >= join ? leaveDate : today();
+        result.tenureDays = Math.max(0, diffDays(endRef, join));
+        result.tenure = formatTenure(join, endRef);
       }
     }
     return result;

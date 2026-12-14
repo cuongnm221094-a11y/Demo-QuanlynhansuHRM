@@ -1,13 +1,13 @@
-BẢO LAI HR 3.5.0 · BỘ CÀI WINDOWS X64
+DEMO QUẢN LÝ NHÂN SỰ 3.6.0 · BỘ CÀI WINDOWS X64
 
 1. Giải nén toàn bộ tệp ZIP.
-2. Mở BaoLai.HR.exe để dùng ngay, hoặc nhấp đúp Cai-Bao-Lai-HR.cmd để cài cho tài khoản Windows hiện tại và tạo lối tắt.
+2. Mở DemoQuanLyNhanSu.exe để dùng ngay, hoặc nhấp đúp Cai-Dat.cmd để cài cho tài khoản Windows hiện tại và tạo lối tắt.
 3. Phần mềm KHÔNG cài sẵn tài khoản hay mật khẩu mẫu. Bạn tự tạo tài khoản riêng ở lần mở đầu tiên.
 
 NGOẠI TUYẾN · DÙNG NGAY TRÊN MÁY NÀY
 - Tại màn hình đăng nhập, bấm "Dùng ngoại tuyến" (hoặc chọn trong Cài đặt).
 - Lần đầu: tự nhập tên đăng nhập (từ 3 ký tự) và mật khẩu (từ 10 ký tự) để tạo tài khoản quản trị đầu tiên.
-- Hồ sơ và tài liệu lưu trong %LOCALAPPDATA%\BaoLaiHR\Offline.
+- Hồ sơ và tài liệu lưu trong %LOCALAPPDATA%\DemoQuanLyNhanSu\Offline.
 - Quản trị viên có thể Sao lưu và Khôi phục bản sao .zip ngay trong mục Quản trị.
 
 TRỰC TUYẾN · GOOGLE SHEETS & DRIVE

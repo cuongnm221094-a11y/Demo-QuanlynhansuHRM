@@ -60,8 +60,8 @@ public sealed class GoogleConnection : IDisposable {
             var target=line.Split(' ').ElementAtOrDefault(1)??"/";
             var query=new Uri(new Uri(redirect),target).Query.TrimStart('?').Split('&',StringSplitOptions.RemoveEmptyEntries).Select(x=>x.Split('=',2)).ToDictionary(x=>Uri.UnescapeDataString(x[0]),x=>Uri.UnescapeDataString(x.ElementAtOrDefault(1)??""));
             var valid=query.GetValueOrDefault("state")==state;
-            var responseText=valid?"Đã nhận phản hồi. Bạn có thể đóng cửa sổ này và trở lại Bảo Lai HR.":"Yêu cầu đăng nhập không hợp lệ.";
-            var bytes=Encoding.UTF8.GetBytes("<!doctype html><meta charset='utf-8'><title>Bảo Lai HR</title><p>"+responseText+"</p>");
+            var responseText=valid?"Đã nhận phản hồi. Bạn có thể đóng cửa sổ này và trở lại Demo Quản lý nhân sự.":"Yêu cầu đăng nhập không hợp lệ.";
+            var bytes=Encoding.UTF8.GetBytes("<!doctype html><meta charset='utf-8'><title>Demo Quản lý nhân sự</title><p>"+responseText+"</p>");
             var header=Encoding.ASCII.GetBytes("HTTP/1.1 "+(valid?"200 OK":"400 Bad Request")+"\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "+bytes.Length+"\r\nConnection: close\r\n\r\n");await stream.WriteAsync(header,cancel.Token);await stream.WriteAsync(bytes,cancel.Token);
             if(!valid)continue;
             if(query.ContainsKey("error"))throw new Exception("Đăng nhập Google đã bị hủy hoặc chưa được cấp quyền.");

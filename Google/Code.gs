@@ -11,7 +11,7 @@ function doPost(event) {
   }
 }
 function cloudOutput(value) { return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON); }
-function cloudHealth() { var p=PropertiesService.getScriptProperties();return {service:'Bảo Lai HR',version:CLOUD_VERSION,mode:'google',needsSetup:!p.getProperty('SPREADSHEET_ID')||p.getProperty('SETUP_COMPLETE')!=='1',pollSeconds:15,maxFileBytes:20*1024*1024}; }
+function cloudHealth() { var p=PropertiesService.getScriptProperties();return {service:'Demo Quản lý nhân sự',version:CLOUD_VERSION,mode:'google',needsSetup:!p.getProperty('SPREADSHEET_ID')||p.getProperty('SETUP_COMPLETE')!=='1',pollSeconds:15,maxFileBytes:20*1024*1024}; }
 function cloudBase64Bytes(value) { try{return Utilities.base64DecodeWebSafe(value);}catch(e){fail('Mã đăng nhập Google không hợp lệ.',401);} }
 function cloudBytesText(bytes) { return Utilities.newBlob(bytes).getDataAsString('UTF-8'); }
 function cloudBytesBinary(bytes) { return bytes.map(function(b){return String.fromCharCode(b&255);}).join(''); }
@@ -131,7 +131,7 @@ function cloudSave(ctx,db,kind,body) {
   if(old&&kind==='statuses'&&(db.records('salary').some(function(x){return x.sourceRecordId===id;})||db.records('contracts').some(function(x){return x.terminationSourceId===id;})))fail('Quyết định này liên kết lương/hợp đồng. Hãy ghi nhận một nghiệp vụ điều chỉnh mới.');
   if(old&&kind==='contracts'&&(cloudString(old.workRecordId)||cloudString(old.salaryRecordId)))fail('Mở hồ sơ nhân viên và dùng chức năng sửa hợp đồng liên kết.');
   if(old&&kind==='employees'&&['department','position','status','departmentId','positionId'].some(function(k){return cloudString(old[k])!==cloudString(body[k]);}))fail('Thay đổi công việc hoặc trạng thái bằng nghiệp vụ Điều chuyển / Nghỉ việc để lưu lịch sử.');
-  var value=clone(body);['age','birthMonth','remainingDays','state','overlap','employeeName'].forEach(function(k){delete value[k];});value.id=id;value.kind=kind;value.version=Number(old&&old.version||0)+1;value.updatedAt=nowIso();db.put(value);
+  var value=clone(body);['age','birthMonth','tenure','tenureDays','remainingDays','state','overlap','employeeName'].forEach(function(k){delete value[k];});value.id=id;value.kind=kind;value.version=Number(old&&old.version||0)+1;value.updatedAt=nowIso();db.put(value);
   db.audit(ctx.username,old?'Sửa '+kind:'Tạo '+kind,id,old,value);if(kind!=='employees')Workspace.bumpEmployee(db,value.employeeId,ctx.username,'Cập nhật liên kết '+kind);return cloudPublic(ctx,db,value);
 }
 function cloudImportEmployees(ctx,db,body) {
@@ -188,7 +188,7 @@ function cloudMigrate(ctx,db,body) {
   var previous=db.audits.filter(function(r){return r.action==='Chuyển dữ liệu từ 2.x'&&r.target===body.batchId;})[0];
   if(previous){var prior=JSON.parse(previous.after_json);if(prior.hash!==migrationHash)fail('Lô chuyển đã dùng cho nội dung khác.',409);return prior;}
   if(CLOUD_KINDS.some(function(k){return db.records(k).length;}))fail('Chỉ chuyển dữ liệu vào kho Google mới, chưa có hồ sơ.',409);
-  var source=body.snapshot;if(!source||source.format!==1||!Array.isArray(source.records))fail('Chọn bản sao lưu Bảo Lai HR 2.x hợp lệ.');
+  var source=body.snapshot;if(!source||source.format!==1||!Array.isArray(source.records))fail('Chọn bản sao lưu Demo Quản lý nhân sự 2.x hợp lệ.');
   var seen={},records=source.records.map(function(r){var row=typeof r.body==='string'?JSON.parse(r.body):clone(r.body||r);if(!row||!row.id||CLOUD_KINDS.indexOf(row.kind)<0||seen[row.id])fail('Bản sao có ID hoặc danh mục không hợp lệ.');seen[row.id]=true;return row;});
   var staged=db.records('staging').filter(function(r){return r.batchId===body.batchId&&r.actorId===ctx.id;});
   records.filter(function(r){return r.kind==='files';}).forEach(function(r){var f=staged.filter(function(x){return x.id===r.id;})[0];if(!f||Number(f.size)!==Number(r.size)||f.name!==r.name)fail('Chưa chuyển đủ tài liệu: '+r.name);r.driveId=f.driveId;r.sha256=f.sha256;r.mimeType='application/octet-stream';delete r.stored;});

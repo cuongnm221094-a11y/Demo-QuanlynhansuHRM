@@ -145,7 +145,7 @@ public sealed class HrSnapshot
                     "contracts" => x.S("type") + " · " + x.S("number"),
                     "statuses" => x.S("eventType") == "" ? x.S("status") : x.S("eventType"),
                     "salary" => "Điều chỉnh lương",
-                    "discipline" => "Kỷ luật / sự cố",
+                    "discipline" => x.S("recordType") == "Khen thưởng" ? "Khen thưởng" : "Kỷ luật / sự cố",
                     _ => kind
                 };
                 var detail = kind == "statuses"
@@ -177,8 +177,17 @@ public sealed class HrSnapshot
         var employees = Data["employees"].Select(Employee).ToList();
         var tasks = new List<JsonObject>();
         var warn = int.TryParse(store.Rules().S("warningDays"), out var configured) ? configured : 60;
-        var currentMonth = Domain.Today.Month;
+        var today = Domain.Today;
+        var currentMonth = today.Month;
+        var currentYear = today.Year;
         var birthdays = new List<JsonObject>();
+        var newHiresThisMonth = 0;
+        var leftThisMonth = 0;
+        decimal totalPayroll = 0m;
+
+        int tenureUnder3m = 0, tenure3To12m = 0, tenure1To3y = 0, tenureOver3y = 0;
+        var genderCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var contractTypeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         void AddTask(JsonObject e, string group, string title, string date, string recordId, string targetKind)
         {
@@ -198,12 +207,23 @@ public sealed class HrSnapshot
 
         foreach (var e in employees)
         {
+            var id = e.S("id");
             var status = e.S("status");
-            if (status != "Đã nghỉ" && e.D("birthDate") is DateOnly birth && birth.Month == currentMonth)
+            if (e.D("joinDate") is DateOnly joined && joined.Year == currentYear && joined.Month == currentMonth)
+                newHiresThisMonth++;
+
+            if (status == "Đã nghỉ")
+            {
+                var leftStatus = For("statuses", id).FirstOrDefault(s => s.S("status") == "Đã nghỉ" && s.D("effectiveDate") is DateOnly ld && ld.Year == currentYear && ld.Month == currentMonth);
+                if (leftStatus != null) leftThisMonth++;
+                continue;
+            }
+
+            if (e.D("birthDate") is DateOnly birth && birth.Month == currentMonth)
             {
                 birthdays.Add(new JsonObject
                 {
-                    ["employeeId"] = e.S("id"),
+                    ["employeeId"] = id,
                     ["code"] = e.S("code"),
                     ["name"] = e.S("name"),
                     ["department"] = e.S("department"),
@@ -212,13 +232,30 @@ public sealed class HrSnapshot
                 });
             }
 
+            // AMIS-style workforce structure: gender, seniority, contract type, and payroll fund
+            var gender = e.S("gender") is "" ? "Chưa khai báo" : e.S("gender");
+            genderCounts[gender] = genderCounts.GetValueOrDefault(gender) + 1;
+
+            var cType = e.S("contractType") is "" ? "Chưa có HĐ hiệu lực" : e.S("contractType");
+            contractTypeCounts[cType] = contractTypeCounts.GetValueOrDefault(cType) + 1;
+
+            if (e["tenureDays"] != null && int.TryParse(e["tenureDays"]!.ToString(), out var tDays))
+            {
+                if (tDays < 90) tenureUnder3m++;
+                else if (tDays < 365) tenure3To12m++;
+                else if (tDays < 1095) tenure1To3y++;
+                else tenureOver3y++;
+            }
+
+            if (privileged && decimal.TryParse(e.S("currentSalary"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var sal) && sal > 0)
+                totalPayroll += sal;
+
             if (status is not ("Đang làm" or "Thử việc")) continue;
 
-            var id = e.S("id");
             var contracts = For("contracts", id).Where(x => x.S("type") != "Phụ lục").ToList();
             var current = contracts.Where(x => Domain.ContractState(x) == "Đang hiệu lực").ToList();
 
-            foreach (var c in current.Where(x => x.D("endDate") is DateOnly d && d.DayNumber - Domain.Today.DayNumber <= warn))
+            foreach (var c in current.Where(x => x.D("endDate") is DateOnly d && d.DayNumber - today.DayNumber <= warn))
             {
                 AddTask(e, "Sắp hết hạn", "Hợp đồng " + c.S("number") + " sắp hết hạn", c.S("endDate"), c.S("id"), "contracts");
             }
@@ -238,17 +275,22 @@ public sealed class HrSnapshot
             if (current.Count > 1)
                 AddTask(e, "Chồng lấn hợp đồng", "Có nhiều hợp đồng cùng hiệu lực", "", current[0].S("id"), "contracts");
 
-            if (status == "Thử việc" && e.D("probationEnd") is DateOnly end && end.DayNumber - Domain.Today.DayNumber <= warn)
+            if (status == "Thử việc" && e.D("probationEnd") is DateOnly end && end.DayNumber - today.DayNumber <= warn)
                 AddTask(e, "Kết thúc thử việc", "Đánh giá / tiếp nhận chính thức", end.ToString("yyyy-MM-dd"), "", "statuses");
 
             if (privileged)
             {
-                foreach (var d in For("discipline", id).Where(d => d.S("caseStatus") is not ("Đã hoàn tất" or "Đã có quyết định")))
+                foreach (var d in For("discipline", id).Where(d => d.S("recordType") != "Khen thưởng" && d.S("caseStatus") is not ("Đã hoàn tất" or "Đã có quyết định")))
                 {
                     AddTask(e, "Kỷ luật cần xử lý", d.S("title"), d.S("eventDate"), d.S("id"), "discipline");
                 }
             }
         }
+
+        var workingCount = employees.Count(e => e.S("status") != "Đã nghỉ");
+        var turnoverRate = workingCount + leftThisMonth > 0
+            ? Math.Round(100.0 * leftThisMonth / (workingCount + leftThisMonth), 1)
+            : 0.0;
 
         var departments = employees
             .Where(e => e.S("status") != "Đã nghỉ")
@@ -257,17 +299,32 @@ public sealed class HrSnapshot
             .Select(g => (JsonNode)new JsonObject { ["name"] = g.Key, ["count"] = g.Count() })
             .ToArray();
 
-        return new JsonObject
+        var tenureGroups = new JsonArray(
+            new JsonObject { ["name"] = "Dưới 3 tháng", ["count"] = tenureUnder3m },
+            new JsonObject { ["name"] = "3 – 12 tháng", ["count"] = tenure3To12m },
+            new JsonObject { ["name"] = "1 – 3 năm", ["count"] = tenure1To3y },
+            new JsonObject { ["name"] = "Trên 3 năm", ["count"] = tenureOver3y });
+
+        var dashboard = new JsonObject
         {
             ["total"] = employees.Count,
             ["active"] = employees.Count(e => e.S("status") == "Đang làm"),
             ["probation"] = employees.Count(e => e.S("status") == "Thử việc"),
             ["onLeave"] = employees.Count(e => e.S("status") == "Tạm nghỉ"),
             ["left"] = employees.Count(e => e.S("status") == "Đã nghỉ"),
+            ["newHiresThisMonth"] = newHiresThisMonth,
+            ["leftThisMonth"] = leftThisMonth,
+            ["turnoverRate"] = turnoverRate,
             ["departments"] = new JsonArray(departments),
+            ["tenureGroups"] = tenureGroups,
+            ["contractTypes"] = new JsonArray(contractTypeCounts.OrderByDescending(p => p.Value).Select(p => (JsonNode)new JsonObject { ["name"] = p.Key, ["count"] = p.Value }).ToArray()),
+            ["genderBreakdown"] = new JsonArray(genderCounts.OrderByDescending(p => p.Value).Select(p => (JsonNode)new JsonObject { ["name"] = p.Key, ["count"] = p.Value }).ToArray()),
             ["birthdays"] = new JsonArray(birthdays.OrderBy(b => b["day"]!.GetValue<int>()).Select(x => (JsonNode)x).ToArray()),
             ["tasks"] = new JsonArray(tasks.Select(x => (JsonNode)x).ToArray())
         };
+
+        if (privileged) dashboard["totalPayroll"] = totalPayroll;
+        return dashboard;
     }
 }
 
@@ -593,8 +650,11 @@ public static class HrWorkspace
             if (old != null && old.S("version") != data.S("version"))
                 throw new WorkflowException("Vụ việc vừa thay đổi. Tải lại trước khi lưu.", 409);
 
-            var body = Copy("title", "eventDate", "number", "decisionDate", "effectiveDate", "measure", "handler", "notes", "caseStatus");
-            if (body.S("caseStatus") == "") body["caseStatus"] = "Đang xác minh";
+            var body = Copy("recordType", "title", "eventDate", "number", "decisionDate", "effectiveDate", "measure", "rewardAmount", "handler", "notes", "caseStatus");
+            if (body.S("recordType") == "") body["recordType"] = "Kỷ luật / Sự cố";
+            if (body.S("recordType") is not ("Kỷ luật / Sự cố" or "Khen thưởng"))
+                throw new WorkflowException("Loại ghi nhận phải là Khen thưởng hoặc Kỷ luật / Sự cố.");
+            if (body.S("caseStatus") == "") body["caseStatus"] = body.S("recordType") == "Khen thưởng" ? "Đã có quyết định" : "Đang xác minh";
             if (body.S("caseStatus") is not ("Đang xác minh" or "Chờ quyết định" or "Đã có quyết định" or "Đã hoàn tất"))
                 throw new WorkflowException("Tiến độ xử lý vụ việc không hợp lệ.");
 

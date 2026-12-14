@@ -75,6 +75,7 @@ public sealed class ServerIntegrationTests
 
         using var anon = fx.CreateClient();
         var healthBefore = JsonNode.Parse(await (await anon.GetAsync("/api/health")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Equal("Demo Quản lý nhân sự", healthBefore["service"]!.ToString());
         Assert.Equal(HrService.ServerVersion, healthBefore["version"]!.ToString());
         Assert.True(healthBefore["needsSetup"]!.GetValue<bool>());
 
@@ -355,5 +356,107 @@ public sealed class ServerIntegrationTests
 
         var restoredFile = await admin2.GetByteArrayAsync($"/api/files/{fileId}");
         Assert.Equal(pdfBytes, restoredFile);
+    }
+
+    [Fact]
+    public async Task AmisHrm_Tenure_Analytics_PayrollPrivacy_And_Rewards_Work()
+    {
+        await using var fx = new ServerFixture();
+        var (admin, _) = await SetupAndLoginAdmin(fx);
+        using var _ = admin;
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/users", new { username = "view2", password = "ViewerPass-2026!", role = "viewer", active = "1" })).StatusCode);
+        using var anon = fx.CreateClient();
+        var viewerToken = JsonNode.Parse(await (await anon.PostAsJsonAsync("/api/login", new { username = "view2", password = "ViewerPass-2026!" })).Content.ReadAsStringAsync())!["token"]!.ToString();
+        using var viewer = fx.CreateClient(viewerToken);
+
+        var today = Domain.Today;
+        var joinTwoYearsAgo = today.AddYears(-2).AddMonths(-1).ToString("yyyy-MM-dd");
+        var empRes = await admin.PostAsJsonAsync("/api/records/employees", new JsonObject
+        {
+            ["code"] = "AMIS-01",
+            ["name"] = "Lê Thị Lan",
+            ["gender"] = "Nữ",
+            ["status"] = "Đang làm",
+            ["department"] = "Nhân sự",
+            ["position"] = "Chuyên viên",
+            ["joinDate"] = joinTwoYearsAgo
+        });
+        Assert.Equal(HttpStatusCode.OK, empRes.StatusCode);
+        var emp = JsonNode.Parse(await empRes.Content.ReadAsStringAsync())!.AsObject();
+        var empId = emp["id"]!.ToString();
+
+        // Tenure is computed on read
+        Assert.False(string.IsNullOrWhiteSpace(emp["tenure"]?.ToString()));
+        Assert.Contains("năm", emp["tenure"]!.ToString());
+        Assert.True(emp["tenureDays"]!.GetValue<int>() >= 700);
+
+        // Add contract + salary via workflow
+        var contractRes = await admin.PostAsJsonAsync("/api/workflows", new JsonObject
+        {
+            ["operation"] = "contract",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = emp["version"]!.DeepClone(),
+            ["data"] = new JsonObject
+            {
+                ["number"] = "HDLD-2026-AMIS01",
+                ["type"] = "Không xác định thời hạn",
+                ["signed"] = "Đã ký",
+                ["signedDate"] = joinTwoYearsAgo,
+                ["startDate"] = joinTwoYearsAgo,
+                ["department"] = "Nhân sự",
+                ["position"] = "Chuyên viên",
+                ["syncWork"] = "Có",
+                ["syncSalary"] = "Có",
+                ["currentSalary"] = "25000000"
+            }
+        });
+        Assert.Equal(HttpStatusCode.OK, contractRes.StatusCode);
+
+        // Add a Khen thưởng record (with Chờ quyết định status) -> must NOT raise a discipline reminder
+        var freshEmp = JsonNode.Parse(await (await admin.GetAsync($"/api/employees/{empId}/dossier")).Content.ReadAsStringAsync())!["employee"]!.AsObject();
+        var rewardRes = await admin.PostAsJsonAsync("/api/workflows", new JsonObject
+        {
+            ["operation"] = "discipline",
+            ["requestId"] = Guid.NewGuid().ToString(),
+            ["employeeId"] = empId,
+            ["expectedEmployeeVersion"] = freshEmp["version"]!.DeepClone(),
+            ["data"] = new JsonObject
+            {
+                ["recordType"] = "Khen thưởng",
+                ["eventDate"] = today.ToString("yyyy-MM-dd"),
+                ["title"] = "Nhân viên xuất sắc quý",
+                ["number"] = "QDKT-2026-AMIS01",
+                ["rewardAmount"] = "3000000",
+                ["caseStatus"] = "Chờ quyết định"
+            }
+        });
+        Assert.Equal(HttpStatusCode.OK, rewardRes.StatusCode);
+
+        // Add a new hire joined this month
+        var newHireRes = await admin.PostAsJsonAsync("/api/records/employees", new JsonObject
+        {
+            ["code"] = "AMIS-02",
+            ["name"] = "Ngô Văn Mới",
+            ["gender"] = "Nam",
+            ["status"] = "Thử việc",
+            ["department"] = "Kỹ thuật",
+            ["joinDate"] = new DateOnly(today.Year, today.Month, 1).ToString("yyyy-MM-dd")
+        });
+        Assert.Equal(HttpStatusCode.OK, newHireRes.StatusCode);
+
+        // Verify AMIS Executive Dashboard for admin
+        var adminDash = JsonNode.Parse(await (await admin.GetAsync("/api/workspace")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Equal(1, adminDash["newHiresThisMonth"]!.GetValue<int>());
+        Assert.Equal(25000000m, adminDash["totalPayroll"]!.GetValue<decimal>());
+        Assert.NotEmpty(adminDash["tenureGroups"]!.AsArray());
+        Assert.NotEmpty(adminDash["contractTypes"]!.AsArray());
+        Assert.NotEmpty(adminDash["genderBreakdown"]!.AsArray());
+        Assert.DoesNotContain(adminDash["tasks"]!.AsArray(), t => t!["category"]!.ToString() == "Kỷ luật cần xử lý");
+
+        // Verify viewer dashboard hides totalPayroll
+        var viewerDash = JsonNode.Parse(await (await viewer.GetAsync("/api/workspace")).Content.ReadAsStringAsync())!.AsObject();
+        Assert.Null(viewerDash["totalPayroll"]);
     }
 }

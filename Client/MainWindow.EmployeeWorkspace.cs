@@ -173,6 +173,7 @@ public partial class MainWindow {
         AddDetail("Phòng ban",Value("department"));
         AddDetail("Vị trí",Value("position"));
         AddDetail("Ngày vào làm",Value("joinDate"));
+        if(Value("tenure").Length>0)AddDetail("Thâm niên",Value("tenure"));
         if(status=="Thử việc")AddDetail("Hết thử việc",Value("probationEnd"));
 
         var related=new StackPanel();
