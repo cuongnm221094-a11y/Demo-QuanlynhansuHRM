@@ -127,4 +127,11 @@ equal(dash2.tenureGroups.some(g => g.name === '1 – 3 năm' && g.count >= 1), t
 equal(dash2.tasks.some(t => t.category === 'Kỷ luật cần xử lý'), false, 'Khen thưởng does not trigger discipline alert');
 equal(dash2.birthdays.length, 1, 'Dashboard lists active/on-leave birthdays in current month');
 equal(dash2.birthdays[0].employeeId, bdayEmp.id, 'Dashboard birthday references matching employee');
+// Vietnam 2026 5-bracket PIT vs 2020 7-bracket PIT checks
+equal(D.pitTax(10000000, '2026'), 500000, '2026 5-bracket PIT at 10M is 5%');
+equal(D.pitTax(30000000, '2026'), 2500000, '2026 5-bracket PIT at 30M is 500k + 2M');
+equal(D.pitTax(30000000, '2020'), 4350000, '2020 7-bracket PIT at 30M matches legacy formula');
+equal(D.annualPitTax(120000000, '2026'), 6000000, '2026 annual 5-bracket PIT at 120M is 5%');
+equal(D.personalDeduction('2026'), 15500000, '2026 personal deduction is 15.5M');
+equal(D.dependentDeduction('2026'), 6200000, '2026 dependent deduction is 6.2M');
 console.log(`${checks} Google domain/workflow checks passed (pure business logic, no Google service calls).`);

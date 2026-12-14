@@ -62,7 +62,7 @@ public sealed class Store
         if (Query(c, "SELECT id FROM config WHERE id='rules'").Count == 0)
         {
             Execute(c, "INSERT INTO config(id,body) VALUES('rules',@body)",
-                ("body", "{\"probationDays\":60,\"kpiRate\":0.3,\"warningDays\":60,\"termMode\":\"fixed\"}"));
+                ("body", "{\"probationDays\":60,\"kpiRate\":0.3,\"warningDays\":60,\"termMode\":\"fixed\",\"taxRegime\":\"2026\",\"standardWorkDays\":26,\"workHoursPerDay\":8,\"insuranceCap\":46800000,\"lunchAllowanceExempt\":0}"));
         }
     }
 

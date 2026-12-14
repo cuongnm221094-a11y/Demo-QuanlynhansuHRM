@@ -6,7 +6,7 @@ var Approvals = (function () {
   function publicRow(record) { var row = clone(record); delete row.submissionHash; return row; }
   function visible(db, ctx) { return db.records('approvals').filter(function (row) { return ctx.role === 'admin' || ctx.role === 'hr' && sameUser(row, 'createdBy', 'createdById', ctx); }).sort(function (a, b) { return s(b, 'createdAt').localeCompare(s(a, 'createdAt')); }).map(publicRow); }
   function workflowExists(db, id) { return (db.audits || []).some(function (row) { return row.action === 'Workflow' && row.target === id; }); }
-  function title(operation) { return { contract: 'Ký / cập nhật hợp đồng', transfer: 'Điều chuyển / bổ nhiệm', salary: 'Điều chỉnh lương', leave: 'Ghi nhận nghỉ việc', leaveRequest: 'Đề xuất nghỉ phép', discipline: 'Ghi nhận khen thưởng / kỷ luật' }[operation] || 'Đề xuất nhân sự'; }
+  function title(operation) { return { contract: 'Ký / cập nhật hợp đồng', transfer: 'Điều chuyển / bổ nhiệm', salary: 'Điều chỉnh lương', leave: 'Ghi nhận nghỉ việc', leaveRequest: 'Đề xuất nghỉ phép', overtimeRequest: 'Đăng ký tăng ca (OT)', advanceRequest: 'Đề nghị tạm ứng lương', discipline: 'Ghi nhận khen thưởng / kỷ luật' }[operation] || 'Đề xuất nhân sự'; }
   function canSubmit(ctx) { if (ctx.role !== 'admin' && ctx.role !== 'hr') fail('Bạn không có quyền gửi đề xuất.', 403); }
 
   function appendReminders(dashboard, db, ctx) {

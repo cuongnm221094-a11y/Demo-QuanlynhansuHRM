@@ -2,16 +2,27 @@ using System.Text.Json.Nodes;
 
 namespace BaoLai.Client;
 public partial class MainWindow {
-    async Task OpenBusinessWindow(string module){
-        if(role=="viewer"&&module is "approvals" or "tasks" or "payroll")throw new Exception("Tài khoản chỉ xem không truy cập nghiệp vụ nội bộ.");
+    async Task OpenBusinessWindow(string module, string? initialPeriod = null){
+        if(role=="viewer"&&module is "approvals" or "tasks" or "payroll" or "attendance")throw new Exception("Tài khoản chỉ xem không truy cập nghiệp vụ nội bộ.");
         var revision=googleMode?google?.Revision:null;
         if(module=="organization"){
             var org=new OrganizationWindow(role,BrowseApi,async department=>{await GoToFilteredPage("employees");departmentFilter.SelectedItem=department;},id=>OpenProfile(id)){Owner=this};await org.Reload();org.ShowDialog();
         }else if(module=="approvals"){
             var approval=new ApprovalWindow(role,BrowseApi,(id,record)=>OpenProfile(id,"approvals",record)){Owner=this};await approval.Reload();approval.ShowDialog();
+        }else if(module=="attendance"){
+            var staff=employees.Count>0?employees:(await BrowseApi("records/employees")).AsArray().OfType<JsonObject>().ToList();
+            string? jumpToPayrollPeriod=null;
+            AttendanceWindow? att=null;
+            att=new AttendanceWindow(role,BrowseApi,staff,rules,id=>OpenProfile(id),p=>{jumpToPayrollPeriod=p;att?.Close();return Task.CompletedTask;},initialPeriod){Owner=this};
+            await att.Reload();att.ShowDialog();
+            if(!string.IsNullOrWhiteSpace(jumpToPayrollPeriod)){await OpenBusinessWindow("payroll",jumpToPayrollPeriod);return;}
         }else if(module=="payroll"){
             var staff=employees.Count>0?employees:(await BrowseApi("records/employees")).AsArray().OfType<JsonObject>().ToList();
-            var payroll=new PayrollWindow(role,BrowseApi,staff,preferences.AppName,id=>OpenProfile(id)){Owner=this};await payroll.Reload();payroll.ShowDialog();
+            string? jumpToAttPeriod=null;
+            PayrollWindow? payroll=null;
+            payroll=new PayrollWindow(role,BrowseApi,staff,preferences.AppName,id=>OpenProfile(id),p=>{jumpToAttPeriod=p;payroll?.Close();return Task.CompletedTask;},initialPeriod,rules){Owner=this};
+            await payroll.Reload();payroll.ShowDialog();
+            if(!string.IsNullOrWhiteSpace(jumpToAttPeriod)){await OpenBusinessWindow("attendance",jumpToAttPeriod);return;}
         }else{
             var tasks=new TaskBoardWindow(role,BrowseApi,openEmployee:(id,record)=>OpenProfile(id,"tasks",record)){Owner=this};await tasks.Reload();tasks.ShowDialog();
         }

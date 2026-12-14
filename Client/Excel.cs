@@ -262,10 +262,18 @@ public static class Excel {
     }
 
     public static void WriteAttendanceTemplate(string path,List<JsonObject> employees,decimal standardDays=26m){
-        Field[] fields=[new("code","Mã nhân viên"),new("name","Họ và tên"),new("department","Phòng ban"),new("workedDays","Ngày công thực tế"),new("bonus","Thưởng thêm (VNĐ)"),new("deduction","Khấu trừ khác (VNĐ)")];
+        Field[] fields=[
+            new("code","Mã nhân viên"),new("name","Họ và tên"),new("department","Phòng ban"),
+            new("shiftName","Ca làm việc"),new("workedDays","Ngày công thực tế"),
+            new("lateCount","Số lần đi muộn"),new("lateMinutes","Phút đi muộn"),
+            new("otWeekdayHours","OT ngày thường 150% (giờ)"),new("otWeekendHours","OT cuối tuần 200% (giờ)"),new("otHolidayHours","OT lễ Tết 300% (giờ)"),
+            new("bonus","Thưởng thêm (VNĐ)"),new("deduction","Khấu trừ khác (VNĐ)")
+        ];
         var rows=employees.Where(e=>(e["status"]?.ToString()??"")!="Đã nghỉ").Select(e=>new JsonObject{
             ["code"]=e["code"]?.ToString()??"",["name"]=e["name"]?.ToString()??"",["department"]=e["department"]?.ToString()??"",
-            ["workedDays"]=standardDays.ToString(CultureInfo.InvariantCulture),["bonus"]="0",["deduction"]="0"
+            ["shiftName"]="Hành chính (8h)",["workedDays"]=standardDays.ToString(CultureInfo.InvariantCulture),
+            ["lateCount"]="0",["lateMinutes"]="0",["otWeekdayHours"]="0",["otWeekendHours"]="0",["otHolidayHours"]="0",
+            ["bonus"]="0",["deduction"]="0"
         }).ToList();
         Write(path,fields,rows,template:true);
     }
@@ -291,26 +299,31 @@ public static class Excel {
         foreach(var cell in rows[0].Elements(ns+"c")){
             var label=NormalizeLabel(Value(cell));
             if(label is "manhanvien" or "manv" or "masonv" or "code")colMap[Column(cell)]="code";
+            else if(label is "calamviec" or "calam" or "shift" or "shiftname")colMap[Column(cell)]="shiftName";
             else if(label is "ngaycong" or "ngaycongthucte" or "congthucte" or "workeddays")colMap[Column(cell)]="workedDays";
+            else if(label is "solandimuon" or "dimuon" or "latecount")colMap[Column(cell)]="lateCount";
+            else if(label is "phutdimuon" or "tongphutdimuon" or "lateminutes")colMap[Column(cell)]="lateMinutes";
+            else if(label is "otngaythuong150gio" or "ot150" or "otngaythuong" or "otweekdayhours")colMap[Column(cell)]="otWeekdayHours";
+            else if(label is "otcuoituan200gio" or "ot200" or "otcuoituan" or "otweekendhours")colMap[Column(cell)]="otWeekendHours";
+            else if(label is "otletet300gio" or "ot300" or "otle" or "otholidayhours")colMap[Column(cell)]="otHolidayHours";
             else if(label is "thuong" or "thuongthem" or "thuongthemvnd" or "bonus")colMap[Column(cell)]="bonus";
             else if(label is "khautru" or "khautrukhac" or "khautrukhacvnd" or "deduction")colMap[Column(cell)]="deduction";
         }
         if(!colMap.ContainsValue("code"))throw new InvalidDataException("File chấm công cần có cột 'Mã nhân viên' (hoặc 'Mã NV').");
         foreach(var row in rows.Skip(1)){
-            string code="";decimal? worked=null,bonus=null,deduction=null;
+            string code="",shiftName="";
+            var nums=new Dictionary<string,decimal>(StringComparer.Ordinal);
             foreach(var cell in row.Elements(ns+"c")){
                 if(!colMap.TryGetValue(Column(cell),out var key))continue;
                 var val=Value(cell).Trim();if(val=="")continue;
                 if(key=="code")code=val;
-                else if(decimal.TryParse(val.Replace(",",""),NumberStyles.Number,CultureInfo.InvariantCulture,out var n)){
-                    if(key=="workedDays")worked=n;else if(key=="bonus")bonus=n;else if(key=="deduction")deduction=n;
-                }
+                else if(key=="shiftName")shiftName=val;
+                else if(decimal.TryParse(val.Replace(",",""),NumberStyles.Number,CultureInfo.InvariantCulture,out var n))nums[key]=n;
             }
             if(code=="")continue;
             var entry=new JsonObject();
-            if(worked.HasValue)entry["workedDays"]=worked.Value;
-            if(bonus.HasValue)entry["bonus"]=bonus.Value;
-            if(deduction.HasValue)entry["deduction"]=deduction.Value;
+            if(shiftName!="")entry["shiftName"]=shiftName;
+            foreach(var kv in nums)entry[kv.Key]=kv.Value;
             result[code]=entry;
         }
         return result;

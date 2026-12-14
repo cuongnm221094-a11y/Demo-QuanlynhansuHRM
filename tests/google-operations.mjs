@@ -213,10 +213,12 @@ const expectedGross = Math.round(30000000 * (24 / 26) + 2000000);
 eq(empPay.grossSalary, String(expectedGross));
 eq(empPay.bhxhEmployee, '1600000'); eq(empPay.bhytEmployee, '300000'); eq(empPay.bhtnEmployee, '200000'); eq(empPay.insuranceEmployer, '4300000');
 eq(empPay.dependentCount, 1);
-const expectedTaxable = Math.max(0, expectedGross - 2100000 - (11000000 + 4400000));
-const expectedPit = ctx.Domain.pitTax(expectedTaxable);
+const expectedTaxable = Math.max(0, expectedGross - 2100000 - (15500000 + 6200000));
+const expectedPit = ctx.Domain.pitTax(expectedTaxable, '2026');
+eq(empPay.taxRegime, '2026');
 eq(empPay.pitTax, String(expectedPit));
 eq(empPay.netSalary, String(expectedGross - 2100000 - expectedPit));
+eq(empPay.employerTotalCost, String(expectedGross + 4300000));
 // Probation converted employee exempt from social insurance
 eq(payGen.rows.find(r => r.employeeId === converted.employee.id).bhxhEmployee, '0');
 // Attendance override
@@ -247,10 +249,81 @@ yes(v4OffTasks.some(t => t.title.includes('Thu hồi tài sản') && t.title.inc
 const v4Dash = request(admin, 'workspace');
 const v4Cats = new Set(v4Dash.tasks.map(t => t.category));
 yes(v4Cats.has('Tài sản chưa thu hồi')); yes(v4Cats.has('Cần báo giảm BHXH'));
-// Viewer dossier & employee snapshot omit sensitive v4 fields
+// Viewer dossier & employee snapshot omit sensitive v4/v5 fields
 const v4ViewerDossier = request(viewer, `employees/${v4Emp.id}/dossier`);
-eq(v4ViewerDossier.dependents, undefined); eq(v4ViewerDossier.leaves, undefined); eq(v4ViewerDossier.assets, undefined);
+eq(v4ViewerDossier.dependents, undefined); eq(v4ViewerDossier.leaves, undefined); eq(v4ViewerDossier.attendance, undefined);
+eq(v4ViewerDossier.overtime, undefined); eq(v4ViewerDossier.advances, undefined); eq(v4ViewerDossier.assets, undefined);
 eq(v4ViewerDossier.insurance, undefined); eq(v4ViewerDossier.training, undefined); eq(v4ViewerDossier.reviews, undefined);
 eq(v4ViewerDossier.employee.profileCompleteness, undefined); eq(v4ViewerDossier.employee.annualLeaveQuota, undefined);
+eq(v4ViewerDossier.employee.monthOvertimeHours, undefined); eq(v4ViewerDossier.employee.pendingAdvanceAmount, undefined);
 
-console.log(`${checks} Google organization, checklist, approval, ownership, linkage and v4.0 Employee-Core checks passed (synthetic in-memory data).`);
+// ---- v5.0 Google Apps Script parity checks (AMIS / EasyHRM / FastHRM) ----
+// 1. Candidate conversion with offerSalary creates initial salary
+const offerCand = putValidated('candidates', { fullName: 'Trần Offer GS', department: department.name, position: position.name, appliedDate: '2026-11-01', stage: 'Đề nghị nhận việc', offerSalary: '20000000' });
+const offerConv = request(hr, `candidates/${offerCand.id}/convert`, 'POST', { code: 'V5OFFER', joinDate: '2026-11-01', status: 'Thử việc' });
+const offerDos = request(admin, `employees/${offerConv.employee.id}/dossier`);
+eq(offerDos.salary.length, 1); eq(offerDos.salary[0].currentSalary, '20000000');
+
+// 2. High-earner for 2026-11: OT 150%/200%, 60h cap, Advance ceiling & auto-settlement, KPI 120%, Insurance cap 46.8M, Tax 2026 vs 2020, Annual PIT 05/QTT
+const v5Emp = employee('V5EMP', { name: 'Phạm Lương Cao', status: 'Đang làm', department: department.name, position: position.name, joinDate: '2021-01-01', taxCode: '8099887766' });
+request(admin, 'workflows', 'POST', {
+  operation: 'contract', requestId: crypto.randomUUID(), employeeId: v5Emp.id, expectedEmployeeVersion: db.record(v5Emp.id).version,
+  data: { number: 'GS-V5-01', type: 'Không xác định thời hạn', signed: 'Đã ký', signedDate: '2024-01-01', startDate: '2024-01-01', department: department.name, position: position.name, insuranceSalary: '50000000', syncWork: 'Có', syncSalary: 'Có', currentSalary: '60000000', baseSalary: '50000000', kpi: '8000000', allowance: '2000000' }
+});
+putValidated('dependents', { employeeId: v5Emp.id, fullName: 'Con V5', relationship: 'Con', isTaxDependent: 'Có', deductionStart: '2024-01-01' });
+putValidated('reviews', { employeeId: v5Emp.id, reviewType: 'Đánh giá định kỳ 6 tháng', period: '2026-11', payrollPeriod: '2026-11', reviewDate: '2026-11-28', selfScore: '90', managerScore: '95', score: '93.5', kpiCompletion: '120', rating: 'Xuất sắc' });
+
+// Overtime proposal + approval + 60h cap rejection
+const otProp = request(hr, 'approvals', 'POST', {
+  operation: 'overtimeRequest', requestId: crypto.randomUUID(), employeeId: v5Emp.id, expectedEmployeeVersion: db.record(v5Emp.id).version,
+  data: { workDate: '2026-11-05', otType: 'Ngày thường (150%)', hours: '4', reason: 'OT 150%' }
+});
+request(admin, `approvals/${otProp.id}/decision`, 'POST', { version: otProp.version, decision: 'approve', comment: 'OK' });
+request(admin, 'workflows', 'POST', {
+  operation: 'overtimeRequest', requestId: crypto.randomUUID(), employeeId: v5Emp.id, expectedEmployeeVersion: db.record(v5Emp.id).version,
+  data: { workDate: '2026-11-08', otType: 'Ngày nghỉ tuần (200%)', hours: '2', reason: 'OT 200%' }
+});
+request(admin, 'workflows', 'POST', {
+  operation: 'overtimeRequest', requestId: crypto.randomUUID(), employeeId: v5Emp.id, expectedEmployeeVersion: db.record(v5Emp.id).version,
+  data: { workDate: '2026-11-12', otType: 'Ngày thường (150%)', hours: '55', reason: 'Vượt 60h' }
+}, 400);
+
+// Salary advance proposal + ceiling check + approval
+request(admin, 'workflows', 'POST', {
+  operation: 'advanceRequest', requestId: crypto.randomUUID(), employeeId: v5Emp.id, expectedEmployeeVersion: db.record(v5Emp.id).version,
+  data: { requestDate: '2026-11-10', deductPeriod: '2026-11', amount: '65000000', reason: 'Vượt trần' }
+}, 400);
+const advProp = request(hr, 'approvals', 'POST', {
+  operation: 'advanceRequest', requestId: crypto.randomUUID(), employeeId: v5Emp.id, expectedEmployeeVersion: db.record(v5Emp.id).version,
+  data: { requestDate: '2026-11-10', deductPeriod: '2026-11', amount: '5000000', reason: 'Tạm ứng tháng 11' }
+});
+request(admin, `approvals/${advProp.id}/decision`, 'POST', { version: advProp.version, decision: 'approve', comment: 'OK' });
+
+// Attendance generation (HR allowed) + lock (HR forbidden, Admin locks -> blocks re-generate)
+request(viewer, 'attendance?period=2026-11', 'GET', {}, 403);
+const attGen = request(hr, 'attendance/generate', 'POST', { period: '2026-11', standardDays: 26 });
+const v5Att = attGen.rows.find(r => r.employeeId === v5Emp.id);
+eq(v5Att.workedDays, '26'); eq(v5Att.otWeekdayHours, '4'); eq(v5Att.otWeekendHours, '2');
+request(hr, 'attendance/lock', 'POST', { period: '2026-11' }, 403);
+eq(request(admin, 'attendance/lock', 'POST', { period: '2026-11' }).status, 'Đã chốt');
+request(admin, 'attendance/generate', 'POST', { period: '2026-11' }, 409);
+
+// Payroll 2026-11: compare 2020 vs 2026 PIT, OT pay/exempt, KPI 120%, insuranceCap 46.8M, advance deduction & auto-settlement
+const p2020 = request(admin, 'payroll/generate', 'POST', { period: '2026-11', taxRegime: '2020' }).rows.find(r => r.employeeId === v5Emp.id);
+const p2026 = request(admin, 'payroll/generate', 'POST', { period: '2026-11', taxRegime: '2026' }).rows.find(r => r.employeeId === v5Emp.id);
+eq(p2026.kpiPercent, '120'); eq(p2026.actualKpi, '9600000'); eq(p2026.insuranceSalary, '46800000');
+eq(p2026.bhxhEmployee, '3744000'); eq(p2026.bhytEmployee, '702000'); eq(p2026.bhtnEmployee, '468000');
+eq(p2026.insuranceEmployer, '10062000'); eq(p2026.advanceDeduction, '5000000');
+yes(Number(p2026.otPay) > 0 && Number(p2026.otTaxExempt) > 0);
+yes(Number(p2026.pitTax) < Number(p2020.pitTax));
+request(admin, 'payroll/lock', 'POST', { period: '2026-11', status: 'Đã chốt' });
+const advAfter = db.records('advances').find(a => a.employeeId === v5Emp.id);
+eq(advAfter.status, 'Đã khấu trừ');
+
+// Annual PIT Settlement 05-1/BK-QTT-TNCN + viewer 403
+request(viewer, 'payroll/annual-tax?year=2026', 'GET', {}, 403);
+const annualTax = request(admin, 'payroll/annual-tax?year=2026&taxRegime=2026');
+const v5Annual = annualTax.rows.find(r => r.employeeId === v5Emp.id);
+eq(v5Annual.monthsCount, 1); eq(v5Annual.annualTaxDue, '0'); eq(v5Annual.settlementStatus, 'Được hoàn / bù trừ');
+
+console.log(`${checks} Google organization, checklist, approval, ownership, linkage and v4.0/v5.0 Employee-Core checks passed (synthetic in-memory data).`);

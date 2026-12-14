@@ -19,8 +19,8 @@ public partial class MainWindow
     {
         "Công việc quá hạn" => 0,
         "Sắp hết hạn" or "CCCD sắp hết hạn" or "Cần báo giảm BHXH" => 1,
-        "Đề xuất chờ duyệt" or "Đơn nghỉ phép chờ duyệt" or "Tài sản chưa thu hồi" => 2,
-        "Kết thúc thử việc" or "BHXH cần xử lý" or "Chứng chỉ sắp hết hạn" or "Phụ thuộc sắp hết hạn" => 3,
+        "Đề xuất chờ duyệt" or "Đơn nghỉ phép chờ duyệt" or "Tăng ca chờ duyệt" or "Tạm ứng chờ duyệt" or "Tài sản chưa thu hồi" => 2,
+        "Kết thúc thử việc" or "BHXH cần xử lý" or "Chứng chỉ sắp hết hạn" or "Phụ thuộc sắp hết hạn" or "Rủi ro hiệu suất / nghỉ việc" => 3,
         _ => 4
     };
 
@@ -55,7 +55,7 @@ public partial class MainWindow
         var host = new StackPanel();
         analytics.Child = host;
 
-        // AMIS-style monthly headcount movement & payroll summary bar
+        // AMIS / FastHRM style monthly headcount movement, completeness & payroll cost summary bar
         var activeCount = SafeInt(dashboard["active"]);
         var probationCount = SafeInt(dashboard["probation"]);
         var onLeaveCount = SafeInt(dashboard["onLeave"]);
@@ -63,9 +63,13 @@ public partial class MainWindow
         var leftThisMonth = SafeInt(dashboard["leftThisMonth"]);
         var turnover = dashboard["turnoverRate"]?.ToString() ?? "0";
         var payrollRaw = role != "viewer" ? dashboard["totalPayroll"]?.ToString() ?? "" : "";
+        var employerCostRaw = role != "viewer" ? dashboard["totalEmployerCost"]?.ToString() ?? "" : "";
+        var avgCompleteness = role != "viewer" ? SafeInt(dashboard["averageProfileCompleteness"]) : 0;
         var activeCandidates = role != "viewer" ? SafeInt(dashboard["activeCandidatesCount"]) : 0;
         var unreturnedAssets = role != "viewer" ? SafeInt(dashboard["unreturnedAssetsTotal"]) : 0;
         var pendingLeaves = role != "viewer" ? SafeInt(dashboard["pendingLeaveCount"]) : 0;
+        var pendingOt = role != "viewer" ? SafeInt(dashboard["pendingOvertimeCount"]) : 0;
+        var pendingAdvances = role != "viewer" ? SafeInt(dashboard["pendingAdvanceCount"]) : 0;
 
         var strip = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         void Pill(string label, string value, string ink = Ui.Ink, string bg = "#FFFFFF")
@@ -89,11 +93,16 @@ public partial class MainWindow
         if (onLeaveCount > 0) Pill("Tạm nghỉ", onLeaveCount.ToString("N0"), "#506574");
         Pill("Mới tháng này", "+" + newHires.ToString("N0"), "#087A5A", "#E9F8F1");
         Pill("Nghỉ tháng này", "-" + leftThisMonth.ToString("N0") + $" ({turnover}%)", leftThisMonth > 0 ? "#A23434" : "#506574", leftThisMonth > 0 ? "#FFF0F0" : "#FFFFFF");
+        if (avgCompleteness > 0) Pill("Hoàn thiện HS TB", avgCompleteness + "%", avgCompleteness >= 80 ? "#087A5A" : "#80501B", avgCompleteness >= 80 ? "#E9F8F1" : "#FFF2DC");
         if (payrollRaw.Length > 0 && decimal.TryParse(payrollRaw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var payrollVal) && payrollVal > 0)
             Pill("Quỹ lương hiện hành", Ui.FormatValue("currentSalary", payrollRaw) + " đ", Ui.Accent, Ui.Mint);
+        if (employerCostRaw.Length > 0 && decimal.TryParse(employerCostRaw, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var empCostVal) && empCostVal > 0)
+            Pill("Tổng CP NS DN", Ui.FormatValue("employerTotalCost", employerCostRaw) + " đ", "#2D539E", "#EEF3FF");
         if (activeCandidates > 0) Pill("Ứng viên", activeCandidates.ToString("N0"), "#2D539E", "#EEF3FF");
         if (unreturnedAssets > 0) Pill("Tài sản đang giao", unreturnedAssets.ToString("N0"), "#506574");
         if (pendingLeaves > 0) Pill("Nghỉ phép chờ duyệt", pendingLeaves.ToString("N0"), "#80501B", "#FFF2DC");
+        if (pendingOt > 0) Pill("OT chờ duyệt", pendingOt.ToString("N0"), "#80501B", "#FFF2DC");
+        if (pendingAdvances > 0) Pill("Tạm ứng chờ duyệt", pendingAdvances.ToString("N0"), "#80501B", "#FFF2DC");
         host.Children.Add(strip);
 
         var grid = new Grid();
@@ -265,7 +274,7 @@ public partial class MainWindow
         var isPrivileged = role != "viewer";
         var appName = preferences.AppName;
         await Task.Run(() => DossierExport.WriteSummaryReport(file.FileName, dashboard, staffCopy, remindersCopy, isPrivileged, appName));
-        MessageBox.Show(this, "Đã xuất báo cáo nhân sự tổng hợp (7 trang tính).", preferences.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(this, "Đã xuất báo cáo nhân sự tổng hợp (10 trang tính).", preferences.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     Task OpenProfile(string id, string? section = null, string? recordId = null) => ShowProfile(id, section, recordId);
@@ -295,7 +304,7 @@ public partial class MainWindow
         if (pick.ShowDialog() != true) return;
         var id = pick.Result["employeeId"]?.ToString();
         if (string.IsNullOrEmpty(id)) throw new Exception("Chọn nhân viên.");
-        var operation = kind switch { "contracts" => "contract", "statuses" => "transfer", "salary" => "salary", "leaves" => "leaveRequest", "files" => "attachment", _ => "discipline" };
+        var operation = kind switch { "contracts" => "contract", "statuses" => "transfer", "salary" => "salary", "leaves" => "leaveRequest", "overtime" => "overtimeRequest", "advances" => "advanceRequest", "files" => "attachment", _ => "discipline" };
         await ShowProfile(id, kind, null, operation);
     }
 

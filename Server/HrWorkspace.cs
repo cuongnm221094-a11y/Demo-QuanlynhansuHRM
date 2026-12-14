@@ -46,7 +46,7 @@ public sealed class HrSnapshot
 
     static string FirstDate(JsonObject x)
     {
-        foreach (var k in new[] { "effectiveDate", "startDate", "eventDate", "reviewDate", "assignedDate", "appliedDate", "period" })
+        foreach (var k in new[] { "effectiveDate", "startDate", "workDate", "requestDate", "eventDate", "reviewDate", "assignedDate", "appliedDate", "period" })
         {
             var v = x.S(k);
             if (v != "") return v;
@@ -101,6 +101,7 @@ public sealed class HrSnapshot
 
         // Active tax dependents count at Today
         var today = Domain.Today;
+        var currentPeriod = today.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
         var dependentCount = byEmployee["dependents"][id].Count(d =>
             d.S("isTaxDependent") == "Có"
             && (d.D("deductionStart") == null || d.D("deductionStart") <= today)
@@ -119,6 +120,31 @@ public sealed class HrSnapshot
         e["annualLeaveQuota"] = leaveQuota;
         e["annualLeaveUsed"] = leaveUsed;
         e["annualLeaveRemaining"] = Math.Max(0m, leaveQuota - leaveUsed);
+
+        // Current month approved overtime hours
+        decimal monthOt = 0m;
+        foreach (var ot in byEmployee["overtime"][id])
+        {
+            var disp = DisplayRecord(ot);
+            if (disp.S("status") == "Đã duyệt" && disp.S("workDate").StartsWith(currentPeriod, StringComparison.Ordinal))
+                monthOt += disp.Num("hours");
+        }
+        e["monthOvertimeHours"] = monthOt;
+
+        // Approved salary advances pending deduction
+        decimal pendingAdvance = 0m;
+        foreach (var adv in byEmployee["advances"][id])
+        {
+            var disp = DisplayRecord(adv);
+            if (disp.S("status") == "Đã duyệt")
+                pendingAdvance += disp.Num("amount");
+        }
+        e["pendingAdvanceAmount"] = pendingAdvance;
+
+        // Latest performance review summary
+        var latestReview = For("reviews", id).FirstOrDefault();
+        e["latestReviewRating"] = latestReview?.S("rating") ?? "";
+        e["latestReviewScore"] = latestReview?.S("score") ?? "";
 
         // Unreturned company assets
         e["unreturnedAssetsCount"] = byEmployee["assets"][id].Count(a => a.S("status") is "" or "Đang sử dụng");
@@ -166,7 +192,8 @@ public sealed class HrSnapshot
                 "bankAccount", "bank", "idNumber", "idDate", "idExpiryDate", "taxCode",
                 "socialInsuranceNo", "healthInsurancePlace", "salaryRecordId", "salaryEffectiveDate",
                 "dependentCount", "annualLeaveQuota", "annualLeaveUsed", "annualLeaveRemaining",
-                "unreturnedAssetsCount", "activeInsuranceStatus", "profileCompleteness", "missingSummary"
+                "unreturnedAssetsCount", "activeInsuranceStatus", "profileCompleteness", "missingSummary",
+                "monthOvertimeHours", "pendingAdvanceAmount", "latestReviewRating", "latestReviewScore"
             })
             {
                 x.Remove(key);
@@ -185,6 +212,9 @@ public sealed class HrSnapshot
             "discipline" => (target.S("recordType") == "Khen thưởng" ? "Khen thưởng " : "Kỷ luật ") + target.S("number"),
             "salary" => "Lương " + target.S("effectiveDate"),
             "leaves" => "Nghỉ phép " + target.S("startDate"),
+            "overtime" => "Tăng ca " + target.S("workDate"),
+            "advances" => "Tạm ứng " + target.S("deductPeriod"),
+            "attendance" => "Chấm công " + target.S("period"),
             "assets" => "Tài sản " + target.S("assetCode"),
             "insurance" => "BHXH " + target.S("effectiveDate"),
             "training" => "Đào tạo " + target.S("courseName"),
@@ -201,7 +231,7 @@ public sealed class HrSnapshot
         var timeline = new List<JsonObject>();
 
         var sections = privileged
-            ? new[] { "contracts", "statuses", "salary", "discipline", "files", "dependents", "leaves", "assets", "insurance", "training", "reviews" }
+            ? new[] { "contracts", "statuses", "salary", "discipline", "files", "dependents", "leaves", "attendance", "overtime", "advances", "assets", "insurance", "training", "reviews" }
             : new[] { "contracts", "statuses" };
 
         foreach (var kind in sections)
@@ -216,13 +246,15 @@ public sealed class HrSnapshot
             }
 
             result[kind] = new JsonArray(records.Select(x => (JsonNode)x).ToArray());
-            if (kind is "files" or "dependents" or "assets") continue;
+            if (kind is "files" or "dependents" or "assets" or "attendance") continue;
 
             foreach (var x in records)
             {
                 var date = kind switch
                 {
                     "contracts" or "leaves" or "training" => x.S("startDate"),
+                    "overtime" => x.S("workDate"),
+                    "advances" => x.S("requestDate"),
                     "discipline" => x.S("eventDate"),
                     "reviews" => x.S("reviewDate"),
                     _ => x.S("effectiveDate")
@@ -234,6 +266,8 @@ public sealed class HrSnapshot
                     "salary" => "Điều chỉnh lương",
                     "discipline" => x.S("recordType") == "Khen thưởng" ? "Khen thưởng" : "Kỷ luật / sự cố",
                     "leaves" => "Nghỉ phép: " + x.S("leaveType") + " (" + x.S("days") + " ngày)",
+                    "overtime" => "Tăng ca: " + x.S("otType") + " (" + x.S("hours") + " giờ)",
+                    "advances" => "Tạm ứng lương kỳ " + x.S("deductPeriod"),
                     "insurance" => "BHXH · " + x.S("eventType"),
                     "training" => "Đào tạo / Chứng chỉ · " + x.S("courseName"),
                     "reviews" => x.S("reviewType") + " · " + x.S("period"),
@@ -245,9 +279,11 @@ public sealed class HrSnapshot
                     "discipline" => x.S("title"),
                     "contracts" => x.S("state"),
                     "leaves" => string.Join(" · ", new[] { x.S("status"), x.S("reason") }.Where(s => s != "")),
+                    "overtime" => string.Join(" · ", new[] { x.S("status"), x.S("reason") }.Where(s => s != "")),
+                    "advances" => string.Join(" · ", new[] { x.S("amount") + " VNĐ", x.S("status"), x.S("reason") }.Where(s => s != "")),
                     "insurance" => string.Join(" · ", new[] { x.S("status"), x.S("notes") }.Where(s => s != "")),
                     "training" => string.Join(" · ", new[] { x.S("recordType"), x.S("result"), x.S("certificateNo") }.Where(s => s != "")),
-                    "reviews" => string.Join(" · ", new[] { x.S("rating"), x.S("recommendation") }.Where(s => s != "")),
+                    "reviews" => string.Join(" · ", new[] { x.S("rating"), x.S("kpiCompletion") != "" ? "KPI " + x.S("kpiCompletion") + "%" : "", x.S("recommendation") }.Where(s => s != "")),
                     _ => x.S("notes")
                 };
 
@@ -279,11 +315,14 @@ public sealed class HrSnapshot
         var newHiresThisMonth = 0;
         var leftThisMonth = 0;
         decimal totalPayroll = 0m;
+        decimal totalEmployerCost = 0m;
+        int completenessSum = 0, workingCompletenessCount = 0;
 
         int tenureUnder3m = 0, tenure3To12m = 0, tenure1To3y = 0, tenureOver3y = 0;
-        int unreturnedAssetsTotal = 0, pendingLeaveCount = 0;
+        int unreturnedAssetsTotal = 0, pendingLeaveCount = 0, pendingOvertimeCount = 0, pendingAdvanceCount = 0;
         var genderCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var contractTypeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var payrollByDept = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
 
         void AddTask(JsonObject e, string group, string title, string date, string recordId, string targetKind)
         {
@@ -358,11 +397,24 @@ public sealed class HrSnapshot
                 else tenureOver3y++;
             }
 
-            if (privileged && decimal.TryParse(e.S("currentSalary"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var sal) && sal > 0)
-                totalPayroll += sal;
-
             if (privileged)
             {
+                if (e["profileCompleteness"] != null && int.TryParse(e["profileCompleteness"]!.ToString(), out var comp))
+                {
+                    completenessSum += comp;
+                    workingCompletenessCount++;
+                }
+
+                if (decimal.TryParse(e.S("currentSalary"), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var sal) && sal > 0)
+                {
+                    totalPayroll += sal;
+                    var deptKey = e.S("department") == "" ? "Chưa phân phòng ban" : e.S("department");
+                    payrollByDept[deptKey] = payrollByDept.GetValueOrDefault(deptKey) + sal;
+                    var baseSal = e.Num("baseSalary") > 0m ? e.Num("baseSalary") : sal;
+                    var estIns = status == "Thử việc" ? 0m : Math.Round(baseSal * 0.215m, 0, MidpointRounding.AwayFromZero);
+                    totalEmployerCost += sal + estIns;
+                }
+
                 // CCCD expiry alert
                 if (e.D("idExpiryDate") is DateOnly idExp && idExp.DayNumber - today.DayNumber <= warn)
                     AddTask(e, "CCCD sắp hết hạn", idExp < today ? "CCCD đã quá hạn, cần cập nhật lại" : "CCCD sắp hết hạn sử dụng", e.S("idExpiryDate"), "", "overview");
@@ -384,6 +436,27 @@ public sealed class HrSnapshot
                 {
                     pendingLeaveCount++;
                     AddTask(e, "Đơn nghỉ phép chờ duyệt", $"{lv.S("leaveType")} ({lv.S("days")} ngày)", lv.S("startDate"), lv.S("id"), "leaves");
+                }
+
+                // Pending overtime requests
+                foreach (var ot in byEmployee["overtime"][id].Where(o => o.S("status") == "Chờ duyệt"))
+                {
+                    pendingOvertimeCount++;
+                    AddTask(e, "Tăng ca chờ duyệt", $"{ot.S("otType")} ({ot.S("hours")} giờ)", ot.S("workDate"), ot.S("id"), "overtime");
+                }
+
+                // Pending salary advances
+                foreach (var adv in byEmployee["advances"][id].Where(a => a.S("status") == "Chờ duyệt"))
+                {
+                    pendingAdvanceCount++;
+                    AddTask(e, "Tạm ứng chờ duyệt", $"Tạm ứng {adv.S("amount")} đ (trừ kỳ {adv.S("deductPeriod")})", adv.S("requestDate"), adv.S("id"), "advances");
+                }
+
+                // Retention / performance risk signal (AMIS / FastHRM style)
+                var latestRev = For("reviews", id).FirstOrDefault();
+                if (latestRev != null && (latestRev.S("rating").Contains("Cần cải thiện") || latestRev.S("rating").Contains("Không đạt") || (latestRev.S("score") != "" && latestRev.Num("score") < 60m)))
+                {
+                    AddTask(e, "Rủi ro hiệu suất / nghỉ việc", $"Đánh giá gần nhất: {latestRev.S("rating")} ({latestRev.S("period")})", latestRev.S("reviewDate"), latestRev.S("id"), "reviews");
                 }
             }
 
@@ -443,6 +516,11 @@ public sealed class HrSnapshot
             new JsonObject { ["name"] = "Trên 3 năm", ["count"] = tenureOver3y });
 
         var activeCandidates = Data["candidates"].Count(c => c.S("stage") is not ("Đã nhận việc" or "Không đạt" or "Ứng viên từ chối"));
+        var candidateFunnel = Data["candidates"]
+            .GroupBy(c => c.S("stage") == "" ? "Mới ứng tuyển" : c.S("stage"))
+            .OrderByDescending(g => g.Count())
+            .Select(g => (JsonNode)new JsonObject { ["name"] = g.Key, ["count"] = g.Count() })
+            .ToArray();
 
         var dashboard = new JsonObject
         {
@@ -465,9 +543,15 @@ public sealed class HrSnapshot
         if (privileged)
         {
             dashboard["totalPayroll"] = totalPayroll;
+            dashboard["totalEmployerCost"] = totalEmployerCost;
+            dashboard["averageProfileCompleteness"] = workingCompletenessCount > 0 ? (int)Math.Round(1.0 * completenessSum / workingCompletenessCount) : 0;
             dashboard["activeCandidatesCount"] = activeCandidates;
             dashboard["unreturnedAssetsTotal"] = unreturnedAssetsTotal;
             dashboard["pendingLeaveCount"] = pendingLeaveCount;
+            dashboard["pendingOvertimeCount"] = pendingOvertimeCount;
+            dashboard["pendingAdvanceCount"] = pendingAdvanceCount;
+            dashboard["payrollByDepartment"] = new JsonArray(payrollByDept.OrderByDescending(p => p.Value).Select(p => (JsonNode)new JsonObject { ["name"] = p.Key, ["amount"] = p.Value }).ToArray());
+            dashboard["candidateFunnel"] = new JsonArray(candidateFunnel);
         }
         return dashboard;
     }
@@ -613,7 +697,7 @@ public static class HrWorkspace
     internal static WorkflowPlan PrepareWorkflow(JsonObject input, Store db, string? requestHash = null)
     {
         var operation = input.S("operation");
-        if (operation is not ("contract" or "transfer" or "salary" or "leave" or "discipline" or "leaveRequest"))
+        if (operation is not ("contract" or "transfer" or "salary" or "leave" or "discipline" or "leaveRequest" or "overtimeRequest" or "advanceRequest"))
             throw new WorkflowException("Nghiệp vụ không hợp lệ.");
         if (!Guid.TryParse(input.S("requestId"), out _))
             throw new WorkflowException("Thiếu mã yêu cầu hợp lệ.");
@@ -631,11 +715,14 @@ public static class HrWorkspace
         var assignmentError = HrOperations.ValidateAssignment(data, db, employeeBefore);
         if (assignmentError != null) throw new WorkflowException(assignmentError);
 
-        var date = operation is "contract" or "leaveRequest"
-            ? data.S("startDate")
-            : operation == "discipline"
-                ? data.S("eventDate")
-                : data.S("effectiveDate");
+        var date = operation switch
+        {
+            "contract" or "leaveRequest" => data.S("startDate"),
+            "overtimeRequest" => data.S("workDate"),
+            "advanceRequest" => data.S("requestDate"),
+            "discipline" => data.S("eventDate"),
+            _ => data.S("effectiveDate")
+        };
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var effective))
             throw new WorkflowException("Cần ngày hiệu lực hợp lệ.");
 
@@ -820,6 +907,66 @@ public static class HrWorkspace
             }
 
             Prepare("leaves", body, leaveId == "" ? null : leaveId);
+        }
+        else if (operation == "overtimeRequest")
+        {
+            var otId = data.S("id");
+            var old = otId == "" ? null : db.Record(otId);
+            if (old != null && old.S("version") != data.S("version"))
+                throw new WorkflowException("Đơn tăng ca vừa thay đổi. Tải lại trước khi lưu.", 409);
+
+            var body = Copy("workDate", "otType", "hours", "reason", "notes");
+            if (body.S("otType") == "") body["otType"] = "Ngày thường (150%)";
+            body["multiplier"] = Domain.OvertimeMultiplier(body.S("otType")).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+            body["status"] = "Đã duyệt";
+
+            if (employeeBefore.S("status") == "Đã nghỉ")
+                throw new WorkflowException("Không thể đăng ký tăng ca cho nhân sự đã nghỉ việc.");
+
+            var monthPrefix = date[..7];
+            decimal usedMonthHours = 0m;
+            foreach (var existing in db.RecordsForEmployee("overtime", employeeId))
+            {
+                if (existing.S("id") == otId) continue;
+                if (existing.S("status") is "" or "Đã duyệt" && existing.S("workDate").StartsWith(monthPrefix, StringComparison.Ordinal))
+                    usedMonthHours += existing.Num("hours");
+            }
+            var requestedHours = body.Num("hours");
+            if (usedMonthHours + requestedHours > 60m)
+                throw new WorkflowException($"Tổng giờ tăng ca tháng {monthPrefix} vượt trần 60 giờ theo Bộ luật Lao động (đã duyệt: {usedMonthHours:0.#} giờ).");
+
+            Prepare("overtime", body, otId == "" ? null : otId);
+        }
+        else if (operation == "advanceRequest")
+        {
+            var advId = data.S("id");
+            var old = advId == "" ? null : db.Record(advId);
+            if (old != null && old.S("version") != data.S("version"))
+                throw new WorkflowException("Đề nghị tạm ứng vừa thay đổi. Tải lại trước khi lưu.", 409);
+            if (old != null && old.S("status") == "Đã khấu trừ")
+                throw new WorkflowException("Khoản tạm ứng đã được khấu trừ vào bảng lương, không thể chỉnh sửa.");
+
+            var body = Copy("requestDate", "deductPeriod", "amount", "reason", "notes");
+            if (body.S("deductPeriod") == "") body["deductPeriod"] = date[..7];
+            body["status"] = "Đã duyệt";
+
+            if (employeeBefore.S("status") == "Đã nghỉ")
+                throw new WorkflowException("Không thể tạm ứng lương cho nhân sự đã nghỉ việc.");
+
+            var monthlySalary = employeeBefore.Num("currentSalary");
+            var deductPeriod = body.S("deductPeriod");
+            decimal existingPeriodAdvance = 0m;
+            foreach (var existing in db.RecordsForEmployee("advances", employeeId))
+            {
+                if (existing.S("id") == advId) continue;
+                if (existing.S("status") is "" or "Đã duyệt" or "Đã khấu trừ" && existing.S("deductPeriod") == deductPeriod)
+                    existingPeriodAdvance += existing.Num("amount");
+            }
+            var requestedAmount = body.Num("amount");
+            if (monthlySalary > 0m && existingPeriodAdvance + requestedAmount > monthlySalary)
+                throw new WorkflowException($"Tổng tạm ứng kỳ {deductPeriod} ({existingPeriodAdvance + requestedAmount:N0} đ) vượt quá tổng lương tháng hiện hành ({monthlySalary:N0} đ).");
+
+            Prepare("advances", body, advId == "" ? null : advId);
         }
         else
         {

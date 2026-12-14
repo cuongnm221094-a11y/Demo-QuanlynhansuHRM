@@ -6,19 +6,22 @@ var CLOUD_TABLES = {
   discipline:'Kỷ luật', files:'Tài liệu',
   dependents:'Người thân', leaves:'Nghỉ phép', assets:'Tài sản', insurance:'BHXH',
   training:'Đào tạo', reviews:'Đánh giá', payroll:'Bảng lương', candidates:'Ứng viên',
+  attendance:'Chấm công', overtime:'Tăng ca', advances:'Tạm ứng',
   org_departments:'Phòng ban', org_positions:'Chức danh', approvals:'Đề xuất', tasks:'Công việc',
   users:'Tài khoản', config:'Quy tắc', audit:'Nhật ký', meta:'_Hệ thống', requests:'_Yêu cầu', staging:'_Chuyển dữ liệu'
 };
 var CLOUD_KINDS = [
   'employees','contracts','statuses','salary','discipline','files',
   'dependents','leaves','assets','insurance','training','reviews','payroll','candidates',
+  'attendance','overtime','advances',
   'org_departments','org_positions','approvals','tasks'
 ];
 var CLOUD_PUBLIC_KINDS = [
   'employees','contracts','statuses','salary','discipline','files',
-  'dependents','leaves','assets','insurance','training','reviews','payroll','candidates'
+  'dependents','leaves','assets','insurance','training','reviews','payroll','candidates',
+  'attendance','overtime','advances'
 ];
-var CLOUD_OPTIONAL_KINDS = ['dependents','leaves','assets','insurance','training','reviews','payroll','candidates'];
+var CLOUD_OPTIONAL_KINDS = ['dependents','leaves','assets','insurance','training','reviews','payroll','candidates','attendance','overtime','advances'];
 function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
 function fail(message,status) { var error = new Error(message); error.status = status || 400; throw error; }
 function uid() { return Utilities.getUuid(); }
@@ -100,7 +103,7 @@ CloudStore.prototype.record=function(id){
   }
   return null;
 };
-CloudStore.prototype.rules=function(){var row=this.records('config').filter(function(x){return x.id==='rules';})[0];return clone(row?row.body:{probationDays:60,kpiRate:0.3,warningDays:60,termMode:'fixed'});};
+CloudStore.prototype.rules=function(){var row=this.records('config').filter(function(x){return x.id==='rules';})[0];return clone(row?row.body:{probationDays:60,kpiRate:0.3,warningDays:60,termMode:'fixed',taxRegime:'2026',standardWorkDays:26,workHoursPerDay:8,insuranceCap:46800000,lunchAllowanceExempt:0});};
 CloudStore.prototype.put=function(row){
   if(CLOUD_KINDS.indexOf(row.kind)<0 || !row.id)fail('Loại dữ liệu hoặc mã bản ghi không hợp lệ.');
   var list=this.data[row.kind]||(this.data[row.kind]=[]), index=list.findIndex(function(x){return x.id===row.id;});

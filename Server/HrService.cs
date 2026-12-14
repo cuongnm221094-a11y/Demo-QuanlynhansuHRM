@@ -24,6 +24,7 @@ public static class HrService
     {
         "employees", "contracts", "statuses", "discipline", "salary", "files",
         "dependents", "leaves", "assets", "insurance", "training", "reviews", "payroll", "candidates",
+        "attendance", "overtime", "advances",
         "org_departments", "org_positions", "approvals", "tasks"
     };
 
@@ -384,8 +385,10 @@ public static class HrService
             IResult Save(HttpContext ctx, string kind, JsonObject body)
             {
                 if (!Can(ctx, kind, true)) return Denied();
-                if ((string)User(ctx)["role"] == "hr" && kind is "contracts" or "statuses" or "salary" or "discipline" or "leaves" or "payroll")
+                if ((string)User(ctx)["role"] == "hr" && kind is "contracts" or "statuses" or "salary" or "discipline" or "leaves" or "overtime" or "advances" or "payroll")
                     return Results.Json(new { error = "Nghiệp vụ này cần tạo đề xuất hoặc quyền quản trị viên." }, statusCode: 403);
+                if ((string)User(ctx)["role"] == "hr" && kind == "attendance" && body.S("status") == "Đã chốt")
+                    return Results.Json(new { error = "Chỉ quản trị viên được chốt bảng chấm công." }, statusCode: 403);
 
                 lock (db.Gate)
                 {
@@ -399,6 +402,8 @@ public static class HrService
 
                     if (old != null && kind == "payroll" && old.S("status") is "Đã chốt" or "Đã chi trả")
                         return Bad("Bảng lương đã chốt hoặc đã chi trả không thể chỉnh sửa trực tiếp.");
+                    if (old != null && kind == "attendance" && old.S("status") == "Đã chốt")
+                        return Bad("Bảng chấm công đã chốt không thể chỉnh sửa trực tiếp.");
 
                     var assignmentError = HrOperations.ValidateAssignment(body, db, old);
                     if (assignmentError != null) return Bad(assignmentError);
@@ -422,7 +427,8 @@ public static class HrService
                     {
                         "age", "birthMonth", "tenure", "tenureDays", "remainingDays", "state", "overlap",
                         "managerName", "dependentCount", "annualLeaveQuota", "annualLeaveUsed", "annualLeaveRemaining",
-                        "unreturnedAssetsCount", "activeInsuranceStatus", "profileCompleteness", "missingSummary"
+                        "unreturnedAssetsCount", "activeInsuranceStatus", "profileCompleteness", "missingSummary",
+                        "monthOvertimeHours", "pendingAdvanceAmount", "latestReviewRating", "latestReviewScore"
                     })
                         b.Remove(k);
                     b["id"] = id;
@@ -685,6 +691,17 @@ public static class HrService
         {
             return "Cấu hình không hợp lệ.";
         }
+        var taxRegime = b.S("taxRegime");
+        if (taxRegime != "" && taxRegime is not ("2026" or "2020"))
+            return "Biểu thuế TNCN phải là 2026 (5 bậc) hoặc 2020 (7 bậc).";
+        if (b.S("standardWorkDays") != "" && (!decimal.TryParse(b.S("standardWorkDays"), NumberStyles.Number, CultureInfo.InvariantCulture, out var swd) || swd is < 15 or > 31))
+            return "Ngày công chuẩn tháng phải từ 15 đến 31.";
+        if (b.S("workHoursPerDay") != "" && (!decimal.TryParse(b.S("workHoursPerDay"), NumberStyles.Number, CultureInfo.InvariantCulture, out var wh) || wh is < 4 or > 12))
+            return "Số giờ làm việc/ngày phải từ 4 đến 12.";
+        if (b.S("insuranceCap") != "" && (!decimal.TryParse(b.S("insuranceCap"), NumberStyles.Number, CultureInfo.InvariantCulture, out var cap) || cap < 0))
+            return "Trần lương đóng BHXH phải là số không âm.";
+        if (b.S("lunchAllowanceExempt") != "" && (!decimal.TryParse(b.S("lunchAllowanceExempt"), NumberStyles.Number, CultureInfo.InvariantCulture, out var lunch) || lunch < 0))
+            return "Phụ cấp miễn thuế TNCN phải là số không âm.";
         return null;
     }
 

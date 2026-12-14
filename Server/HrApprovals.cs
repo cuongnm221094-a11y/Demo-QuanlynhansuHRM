@@ -71,6 +71,8 @@ public static class HrApprovals
         "salary" => "Điều chỉnh lương",
         "leave" => "Ghi nhận nghỉ việc",
         "leaveRequest" => "Đề xuất nghỉ phép",
+        "overtimeRequest" => "Đăng ký tăng ca (OT)",
+        "advanceRequest" => "Đề nghị tạm ứng lương",
         "discipline" => "Ghi nhận khen thưởng / kỷ luật",
         _ => "Đề xuất nhân sự"
     };

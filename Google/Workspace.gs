@@ -19,6 +19,9 @@ var Workspace = (function () {
       files: groupByEmployee(db.records('files')),
       dependents: groupByEmployee(db.records('dependents')),
       leaves: groupByEmployee(db.records('leaves')),
+      attendance: groupByEmployee(db.records('attendance')),
+      overtime: groupByEmployee(db.records('overtime')),
+      advances: groupByEmployee(db.records('advances')),
       assets: groupByEmployee(db.records('assets')),
       insurance: groupByEmployee(db.records('insurance')),
       training: groupByEmployee(db.records('training')),
@@ -26,7 +29,7 @@ var Workspace = (function () {
     };
   }
   function firstDate(x) {
-    var keys = ['effectiveDate', 'startDate', 'eventDate', 'reviewDate', 'assignedDate', 'appliedDate', 'period'];
+    var keys = ['effectiveDate', 'startDate', 'workDate', 'requestDate', 'eventDate', 'reviewDate', 'assignedDate', 'appliedDate', 'period'];
     for (var i = 0; i < keys.length; i++) { var v = s(x, keys[i]); if (v) return v; }
     return '';
   }
@@ -56,7 +59,7 @@ var Workspace = (function () {
     var mgr = s(e, 'managerId') ? db.record(s(e, 'managerId')) : null;
     e.managerName = mgr && s(mgr, 'kind') === 'employees' ? s(mgr, 'code') + ' — ' + s(mgr, 'name') : '';
 
-    var nowDate = today(), currentYear = nowDate.slice(0, 4);
+    var nowDate = today(), currentYear = nowDate.slice(0, 4), currentPeriod = nowDate.slice(0, 7);
     var deps = index && index.dependents ? (index.dependents[id] || []) : db.records('dependents').filter(function (x) { return s(x, 'employeeId') === id; });
     e.dependentCount = deps.filter(function (d) {
       return s(d, 'isTaxDependent') === 'Có' && (!Domain.d(d, 'deductionStart') || d.deductionStart <= nowDate) && (!Domain.d(d, 'deductionEnd') || d.deductionEnd >= nowDate);
@@ -73,6 +76,26 @@ var Workspace = (function () {
     e.annualLeaveQuota = quota;
     e.annualLeaveUsed = used;
     e.annualLeaveRemaining = Math.max(0, quota - used);
+
+    var monthOt = 0;
+    var empOt = index && index.overtime ? (index.overtime[id] || []) : db.records('overtime').filter(function (x) { return s(x, 'employeeId') === id; });
+    empOt.forEach(function (ot) {
+      var disp = Domain.display(ot, db);
+      if (s(disp, 'status') === 'Đã duyệt' && s(disp, 'workDate').slice(0, 7) === currentPeriod) monthOt += Domain.num(disp, 'hours');
+    });
+    e.monthOvertimeHours = monthOt;
+
+    var pendingAdvance = 0;
+    var empAdv = index && index.advances ? (index.advances[id] || []) : db.records('advances').filter(function (x) { return s(x, 'employeeId') === id; });
+    empAdv.forEach(function (adv) {
+      var disp = Domain.display(adv, db);
+      if (s(disp, 'status') === 'Đã duyệt') pendingAdvance += Domain.num(disp, 'amount');
+    });
+    e.pendingAdvanceAmount = pendingAdvance;
+
+    var latestReview = forEmployee(db, 'reviews', id, index)[0];
+    e.latestReviewRating = latestReview ? s(latestReview, 'rating') : '';
+    e.latestReviewScore = latestReview ? s(latestReview, 'score') : '';
 
     var empAssets = index && index.assets ? (index.assets[id] || []) : db.records('assets').filter(function (x) { return s(x, 'employeeId') === id; });
     e.unreturnedAssetsCount = empAssets.filter(function (a) { var st = s(a, 'status'); return !st || st === 'Đang sử dụng'; }).length;
@@ -97,7 +120,19 @@ var Workspace = (function () {
   function linkedTo(db, row) {
     if (s(row, 'kind') !== 'files' || !s(row, 'recordId')) return row;
     var target = db.record(s(row, 'recordId')), tk = s(target, 'kind');
-    row.linkedTo = !target ? 'Hồ sơ' : tk === 'contracts' ? 'HĐ ' + s(target, 'number') : tk === 'discipline' ? (s(target, 'recordType') === 'Khen thưởng' ? 'Khen thưởng ' : 'Kỷ luật ') + s(target, 'number') : tk === 'salary' ? 'Lương ' + s(target, 'effectiveDate') : tk === 'leaves' ? 'Nghỉ phép ' + s(target, 'startDate') : tk === 'assets' ? 'Tài sản ' + s(target, 'assetCode') : tk === 'insurance' ? 'BHXH ' + s(target, 'effectiveDate') : tk === 'training' ? 'Đào tạo ' + s(target, 'courseName') : tk === 'reviews' ? 'Đánh giá ' + s(target, 'period') : 'Công tác ' + s(target, 'effectiveDate');
+    row.linkedTo = !target ? 'Hồ sơ'
+      : tk === 'contracts' ? 'HĐ ' + s(target, 'number')
+      : tk === 'discipline' ? (s(target, 'recordType') === 'Khen thưởng' ? 'Khen thưởng ' : 'Kỷ luật ') + s(target, 'number')
+      : tk === 'salary' ? 'Lương ' + s(target, 'effectiveDate')
+      : tk === 'leaves' ? 'Nghỉ phép ' + s(target, 'startDate')
+      : tk === 'overtime' ? 'Tăng ca ' + s(target, 'workDate')
+      : tk === 'advances' ? 'Tạm ứng ' + s(target, 'deductPeriod')
+      : tk === 'attendance' ? 'Chấm công ' + s(target, 'period')
+      : tk === 'assets' ? 'Tài sản ' + s(target, 'assetCode')
+      : tk === 'insurance' ? 'BHXH ' + s(target, 'effectiveDate')
+      : tk === 'training' ? 'Đào tạo ' + s(target, 'courseName')
+      : tk === 'reviews' ? 'Đánh giá ' + s(target, 'period')
+      : 'Công tác ' + s(target, 'effectiveDate');
     return row;
   }
   function publicRecord(db, row, privileged, index) {
@@ -115,18 +150,20 @@ var Workspace = (function () {
     var index = createIndex(db);
     var result = { employee: Domain.safe(employee(db, raw, index), privileged) }, timeline = [];
     var sections = privileged
-      ? ['contracts', 'statuses', 'salary', 'discipline', 'files', 'dependents', 'leaves', 'assets', 'insurance', 'training', 'reviews']
+      ? ['contracts', 'statuses', 'salary', 'discipline', 'files', 'dependents', 'leaves', 'attendance', 'overtime', 'advances', 'assets', 'insurance', 'training', 'reviews']
       : ['contracts', 'statuses'];
     sections.forEach(function (kind) {
       var records = forEmployee(db, kind, id, index).map(function (x) { return publicRecord(db, x, privileged, index); }); result[kind] = records;
-      if (['files', 'dependents', 'assets'].indexOf(kind) >= 0) return;
+      if (['files', 'dependents', 'assets', 'attendance'].indexOf(kind) >= 0) return;
       records.forEach(function (x) {
-        var date = s(x, (kind === 'contracts' || kind === 'leaves' || kind === 'training') ? 'startDate' : kind === 'discipline' ? 'eventDate' : kind === 'reviews' ? 'reviewDate' : 'effectiveDate');
+        var date = s(x, (kind === 'contracts' || kind === 'leaves' || kind === 'training') ? 'startDate' : kind === 'overtime' ? 'workDate' : kind === 'advances' ? 'requestDate' : kind === 'discipline' ? 'eventDate' : kind === 'reviews' ? 'reviewDate' : 'effectiveDate');
         var title = kind === 'contracts' ? s(x, 'type') + ' · ' + s(x, 'number')
           : kind === 'statuses' ? s(x, 'eventType') || s(x, 'status')
           : kind === 'salary' ? 'Điều chỉnh lương'
           : kind === 'discipline' ? (s(x, 'recordType') === 'Khen thưởng' ? 'Khen thưởng' : 'Kỷ luật / sự cố')
           : kind === 'leaves' ? 'Nghỉ phép: ' + s(x, 'leaveType') + ' (' + s(x, 'days') + ' ngày)'
+          : kind === 'overtime' ? 'Tăng ca: ' + s(x, 'otType') + ' (' + s(x, 'hours') + ' giờ)'
+          : kind === 'advances' ? 'Tạm ứng lương kỳ ' + s(x, 'deductPeriod')
           : kind === 'insurance' ? 'BHXH · ' + s(x, 'eventType')
           : kind === 'training' ? 'Đào tạo / Chứng chỉ · ' + s(x, 'courseName')
           : s(x, 'reviewType') + ' · ' + s(x, 'period');
@@ -134,9 +171,11 @@ var Workspace = (function () {
           : kind === 'discipline' ? s(x, 'title')
           : kind === 'contracts' ? s(x, 'state')
           : kind === 'leaves' ? [s(x, 'status'), s(x, 'reason')].filter(Boolean).join(' · ')
+          : kind === 'overtime' ? [s(x, 'status'), s(x, 'reason')].filter(Boolean).join(' · ')
+          : kind === 'advances' ? [s(x, 'amount') + ' VNĐ', s(x, 'status'), s(x, 'reason')].filter(Boolean).join(' · ')
           : kind === 'insurance' ? [s(x, 'status'), s(x, 'notes')].filter(Boolean).join(' · ')
           : kind === 'training' ? [s(x, 'recordType'), s(x, 'result'), s(x, 'certificateNo')].filter(Boolean).join(' · ')
-          : kind === 'reviews' ? [s(x, 'rating'), s(x, 'recommendation')].filter(Boolean).join(' · ')
+          : kind === 'reviews' ? [s(x, 'rating'), s(x, 'kpiCompletion') ? 'KPI ' + s(x, 'kpiCompletion') + '%' : '', s(x, 'recommendation')].filter(Boolean).join(' · ')
           : s(x, 'notes');
         timeline.push({ id: s(x, 'id'), kind: kind, date: date, title: title, detail: detail, future: Domain.date(date) && date > today() ? 'Chưa đến hiệu lực' : '' });
       });
@@ -147,9 +186,11 @@ var Workspace = (function () {
     var index = createIndex(db);
     var employees = db.records('employees').map(function (x) { return employee(db, x, index); }), tasks = [], birthdays = [], warn = Number(db.rules().warningDays || 60);
     var nowDate = today(), currentYearMonth = nowDate.slice(0, 7), currentMonth = Number(nowDate.slice(5, 7));
-    var newHiresThisMonth = 0, leftThisMonth = 0, totalPayroll = 0, unreturnedAssetsTotal = 0, pendingLeaveCount = 0;
+    var newHiresThisMonth = 0, leftThisMonth = 0, totalPayroll = 0, totalEmployerCost = 0;
+    var completenessSum = 0, workingCompletenessCount = 0;
+    var unreturnedAssetsTotal = 0, pendingLeaveCount = 0, pendingOvertimeCount = 0, pendingAdvanceCount = 0;
     var tenureUnder3m = 0, tenure3To12m = 0, tenure1To3y = 0, tenureOver3y = 0;
-    var genderCounts = Object.create(null), contractTypeCounts = Object.create(null);
+    var genderCounts = Object.create(null), contractTypeCounts = Object.create(null), payrollByDept = Object.create(null);
     function task(e, group, title, date, recordId, targetKind) { tasks.push({ id: group + ':' + e.id + ':' + recordId, employeeId: e.id, employeeName: s(e, 'code') + ' — ' + s(e, 'name'), department: s(e, 'department'), category: group, title: title, date: date, recordId: recordId, targetKind: targetKind }); }
     employees.forEach(function (e) {
       var st = s(e, 'status');
@@ -181,8 +222,16 @@ var Workspace = (function () {
         else tenureOver3y++;
       }
       if (privileged) {
+        if (typeof e.profileCompleteness === 'number') { completenessSum += e.profileCompleteness; workingCompletenessCount++; }
         var sal = Domain.number(s(e, 'currentSalary'));
-        if (Number.isFinite(sal) && sal > 0) totalPayroll += sal;
+        if (Number.isFinite(sal) && sal > 0) {
+          totalPayroll += sal;
+          var deptKey = s(e, 'department') || 'Chưa phân phòng ban';
+          payrollByDept[deptKey] = (payrollByDept[deptKey] || 0) + sal;
+          var baseSal = Domain.num(e, 'baseSalary') > 0 ? Domain.num(e, 'baseSalary') : sal;
+          var estIns = st === 'Thử việc' ? 0 : Math.round(baseSal * 0.215);
+          totalEmployerCost += sal + estIns;
+        }
         if (Domain.d(e, 'idExpiryDate') && Domain.diffDays(e.idExpiryDate, nowDate) <= warn) {
           task(e, 'CCCD sắp hết hạn', e.idExpiryDate < nowDate ? 'CCCD đã quá hạn, cần cập nhật lại' : 'CCCD sắp hết hạn sử dụng', e.idExpiryDate, '', 'overview');
         }
@@ -206,6 +255,22 @@ var Workspace = (function () {
             task(e, 'Đơn nghỉ phép chờ duyệt', s(lv, 'leaveType') + ' (' + s(lv, 'days') + ' ngày)', s(lv, 'startDate'), lv.id, 'leaves');
           }
         });
+        (index.overtime[e.id] || []).forEach(function (ot) {
+          if (s(ot, 'status') === 'Chờ duyệt') {
+            pendingOvertimeCount++;
+            task(e, 'Tăng ca chờ duyệt', s(ot, 'otType') + ' (' + s(ot, 'hours') + ' giờ)', s(ot, 'workDate'), ot.id, 'overtime');
+          }
+        });
+        (index.advances[e.id] || []).forEach(function (adv) {
+          if (s(adv, 'status') === 'Chờ duyệt') {
+            pendingAdvanceCount++;
+            task(e, 'Tạm ứng chờ duyệt', 'Tạm ứng ' + s(adv, 'amount') + ' đ (trừ kỳ ' + s(adv, 'deductPeriod') + ')', s(adv, 'requestDate'), adv.id, 'advances');
+          }
+        });
+        var latestRev = forEmployee(db, 'reviews', e.id, index)[0];
+        if (latestRev && (s(latestRev, 'rating').indexOf('Cần cải thiện') >= 0 || s(latestRev, 'rating').indexOf('Không đạt') >= 0 || (s(latestRev, 'score') && Domain.num(latestRev, 'score') < 60))) {
+          task(e, 'Rủi ro hiệu suất / nghỉ việc', 'Đánh giá gần nhất: ' + s(latestRev, 'rating') + ' (' + s(latestRev, 'period') + ')', s(latestRev, 'reviewDate'), latestRev.id, 'reviews');
+        }
       }
       if (st !== 'Đang làm' && st !== 'Thử việc') return;
       var contracts = forEmployee(db, 'contracts', e.id, index).filter(function (x) { return s(x, 'type') !== 'Phụ lục'; }), current = contracts.filter(function (x) { return Domain.contractState(x) === 'Đang hiệu lực'; });
@@ -221,6 +286,8 @@ var Workspace = (function () {
     birthdays.sort(function (a, b) { return a.day - b.day; });
     function toPairs(map) { return Object.keys(map).map(function (key) { return { name: key, count: map[key] }; }).sort(function (a, b) { return b.count - a.count; }); }
     var activeCandidates = db.records('candidates').filter(function (c) { return ['Đã nhận việc', 'Không đạt', 'Ứng viên từ chối'].indexOf(s(c, 'stage')) < 0; }).length;
+    var funnelMap = Object.create(null);
+    db.records('candidates').forEach(function (c) { var stg = s(c, 'stage') || 'Mới ứng tuyển'; funnelMap[stg] = (funnelMap[stg] || 0) + 1; });
     var out = {
       total: employees.length,
       active: employees.filter(function (e) { return s(e, 'status') === 'Đang làm'; }).length,
@@ -244,9 +311,15 @@ var Workspace = (function () {
     };
     if (privileged) {
       out.totalPayroll = totalPayroll;
+      out.totalEmployerCost = totalEmployerCost;
+      out.averageProfileCompleteness = workingCompletenessCount > 0 ? Math.round(completenessSum / workingCompletenessCount) : 0;
       out.activeCandidatesCount = activeCandidates;
       out.unreturnedAssetsTotal = unreturnedAssetsTotal;
       out.pendingLeaveCount = pendingLeaveCount;
+      out.pendingOvertimeCount = pendingOvertimeCount;
+      out.pendingAdvanceCount = pendingAdvanceCount;
+      out.payrollByDepartment = Object.keys(payrollByDept).map(function (k) { return { name: k, amount: payrollByDept[k] }; }).sort(function (a, b) { return b.amount - a.amount; });
+      out.candidateFunnel = toPairs(funnelMap);
     }
     return out;
   }
@@ -269,14 +342,15 @@ var Workspace = (function () {
   }
   function prepare(db, input) {
     var operation = s(input, 'operation');
-    if (['contract', 'transfer', 'salary', 'leave', 'discipline', 'leaveRequest'].indexOf(operation) < 0) fail('Nghiệp vụ không hợp lệ.');
+    if (['contract', 'transfer', 'salary', 'leave', 'discipline', 'leaveRequest', 'overtimeRequest', 'advanceRequest'].indexOf(operation) < 0) fail('Nghiệp vụ không hợp lệ.');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s(input, 'requestId'))) fail('Thiếu mã yêu cầu hợp lệ.');
     var raw = db.record(s(input, 'employeeId')); if (s(raw, 'kind') !== 'employees') fail('Không tìm thấy nhân viên.');
     if (s(raw, 'version') !== s(input, 'expectedEmployeeVersion')) fail('Hồ sơ hoặc nghiệp vụ liên quan vừa thay đổi. Tải lại hồ sơ rồi lập lại đề xuất.', 409);
     if (!input.data || Array.isArray(input.data) || typeof input.data !== 'object') fail('Thiếu thông tin nghiệp vụ.');
     var data = clone(input.data), employeeBefore = employee(db, raw), assignmentError = Operations.validateAssignment(data, db, employeeBefore);
     if (assignmentError) fail(assignmentError);
-    var date = s(data, (operation === 'contract' || operation === 'leaveRequest') ? 'startDate' : operation === 'discipline' ? 'eventDate' : 'effectiveDate'); if (!Domain.date(date)) fail('Cần ngày hiệu lực hợp lệ.');
+    var date = s(data, (operation === 'contract' || operation === 'leaveRequest') ? 'startDate' : operation === 'overtimeRequest' ? 'workDate' : operation === 'advanceRequest' ? 'requestDate' : operation === 'discipline' ? 'eventDate' : 'effectiveDate');
+    if (!Domain.date(date)) fail('Cần ngày hiệu lực hợp lệ.');
     var employeeId = raw.id, prepared = [], taskSourceId = '';
     function record(kind, value, existingId) {
       var old = existingId ? db.record(existingId) : null;
@@ -335,6 +409,38 @@ var Workspace = (function () {
         if (used + requested > quota) fail('Số ngày phép năm vượt quỹ còn lại (' + Math.max(0, quota - used) + ' / ' + quota + ' ngày).');
       }
       record('leaves', leaveBody, leaveId || null);
+    } else if (operation === 'overtimeRequest') {
+      var otId = s(data, 'id'), prevOt = otId ? db.record(otId) : null;
+      if (prevOt && s(prevOt, 'version') !== s(data, 'version')) fail('Đơn tăng ca vừa thay đổi. Tải lại trước khi lưu.', 409);
+      var otBody = copy('workDate otType hours reason notes');
+      if (!s(otBody, 'otType')) otBody.otType = 'Ngày thường (150%)';
+      otBody.multiplier = Domain.overtimeMultiplier(otBody.otType).toFixed(1);
+      otBody.status = 'Đã duyệt';
+      if (s(employeeBefore, 'status') === 'Đã nghỉ') fail('Không thể đăng ký tăng ca cho nhân sự đã nghỉ việc.');
+      var monthPrefix = date.slice(0, 7), usedHours = 0;
+      db.records('overtime').forEach(function (existing) {
+        if (s(existing, 'employeeId') !== employeeId || s(existing, 'id') === otId) return;
+        var est = s(existing, 'status');
+        if ((!est || est === 'Đã duyệt') && s(existing, 'workDate').slice(0, 7) === monthPrefix) usedHours += Domain.num(existing, 'hours');
+      });
+      if (usedHours + Domain.num(otBody, 'hours') > 60) fail('Tổng giờ tăng ca tháng ' + monthPrefix + ' vượt trần 60 giờ theo Bộ luật Lao động (đã duyệt: ' + usedHours + ' giờ).');
+      record('overtime', otBody, otId || null);
+    } else if (operation === 'advanceRequest') {
+      var advId = s(data, 'id'), prevAdv = advId ? db.record(advId) : null;
+      if (prevAdv && s(prevAdv, 'version') !== s(data, 'version')) fail('Đề nghị tạm ứng vừa thay đổi. Tải lại trước khi lưu.', 409);
+      if (prevAdv && s(prevAdv, 'status') === 'Đã khấu trừ') fail('Khoản tạm ứng đã được khấu trừ vào bảng lương, không thể chỉnh sửa.');
+      var advBody = copy('requestDate deductPeriod amount reason notes');
+      if (!s(advBody, 'deductPeriod')) advBody.deductPeriod = date.slice(0, 7);
+      advBody.status = 'Đã duyệt';
+      if (s(employeeBefore, 'status') === 'Đã nghỉ') fail('Không thể tạm ứng lương cho nhân sự đã nghỉ việc.');
+      var monthlySalary = Domain.num(employeeBefore, 'currentSalary'), deductPeriod = s(advBody, 'deductPeriod'), existingAdv = 0;
+      db.records('advances').forEach(function (existing) {
+        if (s(existing, 'employeeId') !== employeeId || s(existing, 'id') === advId) return;
+        var est = s(existing, 'status');
+        if ((!est || est === 'Đã duyệt' || est === 'Đã khấu trừ') && s(existing, 'deductPeriod') === deductPeriod) existingAdv += Domain.num(existing, 'amount');
+      });
+      if (monthlySalary > 0 && existingAdv + Domain.num(advBody, 'amount') > monthlySalary) fail('Tổng tạm ứng kỳ ' + deductPeriod + ' vượt quá tổng lương tháng hiện hành.');
+      record('advances', advBody, advId || null);
     } else {
       var caseId = s(data, 'id'), previousCase = caseId ? db.record(caseId) : null;
       if (previousCase && s(previousCase, 'version') !== s(data, 'version')) fail('Vụ việc vừa thay đổi. Tải lại trước khi lưu.', 409);

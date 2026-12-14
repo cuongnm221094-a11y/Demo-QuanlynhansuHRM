@@ -153,6 +153,7 @@ public class EditWindow : Window
                 || (kind is "leaveFlow" && group.Key == "Quyết định nghỉ việc")
                 || (kind is "leaves" or "leaveRequestFlow" && group.Key == "Thời gian & loại nghỉ phép")
                 || (kind == "assets" && group.Key == "Thông tin tài sản")
+                || (kind == "reviews" && group.Key == "Kết quả đánh giá & KPI")
                 || (kind is "discipline" or "disciplineFlow" && group.Key == "Quyết định & xử lý")
                 || (kind is "salary" or "salaryFlow" or "transferFlow" or "contractFlow" && group.Key == "Thu nhập & phụ cấp")))
             {
@@ -204,6 +205,19 @@ public class EditWindow : Window
                 else if (group.Key == "Thông tin tài sản") AddSuggestion("Sinh mã tài sản tự động", () =>
                 {
                     Set("assetCode", $"TS-{DateTime.Now:yyyyMM}-{Random.Shared.Next(100, 999)}");
+                });
+                else if (group.Key == "Kết quả đánh giá & KPI") AddSuggestion("Tính điểm tổng hợp (30% Tự ĐG + 70% QL)", () =>
+                {
+                    var hasSelf = decimal.TryParse(Value("selfScore"), NumberStyles.Number, CultureInfo.InvariantCulture, out var self);
+                    var hasMgr = decimal.TryParse(Value("managerScore"), NumberStyles.Number, CultureInfo.InvariantCulture, out var mgr);
+                    if (!hasSelf && !hasMgr) throw new Exception("Nhập ít nhất điểm Tự đánh giá hoặc Quản lý đánh giá.");
+                    var finalScore = Math.Round(hasSelf && hasMgr ? self * 0.3m + mgr * 0.7m : hasMgr ? mgr : self, 1);
+                    Set("score", finalScore.ToString(CultureInfo.InvariantCulture));
+                    Set("kpiCompletion", Math.Round(finalScore, 0).ToString(CultureInfo.InvariantCulture));
+                    if (controls.GetValueOrDefault("rating") is ComboBox rc)
+                    {
+                        rc.SelectedItem = finalScore >= 90 ? "Xuất sắc (A)" : finalScore >= 75 ? "Tốt (B)" : finalScore >= 60 ? "Đạt yêu cầu (C)" : "Cần cải thiện (D)";
+                    }
                 });
                 else if (kind == "employees") AddSuggestion("Tính ngày hết thử việc", () =>
                 {
@@ -257,7 +271,8 @@ public class EditWindow : Window
     static string FormTitle(string kind) => kind switch
     {
         "personal" => "Thông tin cá nhân", "contractFlow" => "Hợp đồng & liên kết hồ sơ", "transferFlow" => "Thay đổi công tác", "leaveFlow" => "Ghi nhận nghỉ việc",
-        "leaveRequestFlow" => "Đơn đăng ký nghỉ phép", "salaryFlow" => "Điều chỉnh lương", "disciplineFlow" => "Khen thưởng & Kỷ luật", "rules" => "Quy tắc tính", "password" => "Đổi mật khẩu", "upload" => "Liên kết tài liệu",
+        "leaveRequestFlow" => "Đơn đăng ký nghỉ phép", "overtimeRequestFlow" => "Đăng ký tăng ca (OT)", "advanceRequestFlow" => "Đề nghị tạm ứng lương",
+        "salaryFlow" => "Điều chỉnh lương", "disciplineFlow" => "Khen thưởng & Kỷ luật", "rules" => "Quy tắc tính & Thuế TNCN", "password" => "Đổi mật khẩu", "upload" => "Liên kết tài liệu",
         _ => Schema.Names.GetValueOrDefault(kind, "Chi tiết")
     };
     static string FormDescription(string kind) => kind switch
@@ -265,15 +280,18 @@ public class EditWindow : Window
         "contractFlow" => "Quản lý hợp đồng và chọn đồng bộ quá trình công tác, lịch sử lương của nhân viên.",
         "transferFlow" => "Ghi nhận thay đổi công tác theo ngày hiệu lực và điều chỉnh lương nếu cần.",
         "leaveFlow" => "Ghi nhận quyết định nghỉ việc, đối chiếu tài sản/đào tạo và chốt hợp đồng liên quan.",
-        "leaveRequestFlow" or "leaves" => "Ghi nhận đơn nghỉ phép; Phép năm tự động kiểm tra quỹ phép theo thâm niên và đồng bộ sang Bảng lương tháng.",
+        "leaveRequestFlow" or "leaves" => "Ghi nhận đơn nghỉ phép; Phép năm tự động kiểm tra quỹ phép theo thâm niên và đồng bộ sang Bảng chấm công & Bảng lương.",
+        "overtimeRequestFlow" or "overtime" => "Đăng ký làm thêm giờ theo Điều 98 & 107 BLLĐ (150%/200%/300%, trần 60h/tháng); tự đồng bộ Bảng công và miễn thuế phần OT vượt chuẩn.",
+        "advanceRequestFlow" or "advances" => "Ghi nhận tạm ứng lương; tự động khấu trừ vào Bảng lương của kỳ đã chọn và chốt trạng thái khi khóa lương.",
+        "attendance" => "Điều chỉnh công thực tế, ca làm, đi muộn và giờ tăng ca cho nhân sự (khi bảng công ở trạng thái Nháp).",
         "salary" or "salaryFlow" => "Lưu mức thu nhập theo ngày hiệu lực. Các khoản tiền sử dụng đơn vị VNĐ.",
         "dependents" => "Khai báo thân nhân, liên hệ khẩn cấp và người phụ thuộc giảm trừ gia cảnh (tự đồng bộ tính thuế TNCN).",
         "assets" => "Quản lý thiết bị, công cụ cấp phát cho nhân sự; tự động đối chiếu khi bàn giao nghỉ việc.",
         "insurance" => "Theo dõi quá trình báo tăng, báo giảm, điều chỉnh mức đóng và chế độ BHXH / BHYT / BHTN.",
         "training" => "Quản lý khóa đào tạo, chứng chỉ hành nghề, ngày hết hạn và cam kết làm việc sau đào tạo.",
-        "reviews" => "Ghi nhận đánh giá thử việc, tái ký hợp đồng và đánh giá định kỳ theo năng lực / KPI.",
-        "candidates" => "Quản lý hồ sơ ứng viên tuyển dụng; có thể chuyển trực tiếp thành hồ sơ nhân viên khi nhận việc.",
-        "rules" => "Thiết lập các giá trị dùng khi gợi ý thử việc, hợp đồng và thu nhập.",
+        "reviews" => "Đánh giá thử việc, định kỳ và KPI (nhân viên tự đánh giá + quản lý đánh giá); nhập Kỳ lương áp dụng để tự động gắn % KPI vào Bảng lương.",
+        "candidates" => "Quản lý hồ sơ ứng viên, điểm phỏng vấn, mức Offer; có thể xuất Thư mời nhận việc (.docx/HTML) và chuyển thành nhân viên 1 chạm.",
+        "rules" => "Thiết lập quy tắc thử việc, hợp đồng, ngày công chuẩn, trần BHXH và biểu thuế TNCN (chuẩn 2026 5 bậc hoặc 2020 7 bậc).",
         "password" => "Cập nhật mật khẩu để bảo vệ tài khoản của bạn.",
         "employees" or "personal" => "Hoàn thiện thông tin theo từng nhóm để hồ sơ dễ tra cứu và quản lý.",
         _ => "Kiểm tra thông tin trước khi lưu. Các mục có dấu * là thông tin bắt buộc."
@@ -306,14 +324,18 @@ public class EditWindow : Window
         {
             "discipline" or "disciplineFlow" => key is "recordType" or "title" or "eventDate" ? "Thông tin khen thưởng / vụ việc" : "Quyết định & xử lý",
             "leaves" or "leaveRequestFlow" => key is "leaveType" or "startDate" or "endDate" or "days" or "paid" or "status" ? "Thời gian & loại nghỉ phép" : "Lý do & ghi chú",
+            "overtime" or "overtimeRequestFlow" => key is "workDate" or "otType" or "hours" or "multiplier" or "status" ? "Thời gian & hệ số tăng ca" : "Nội dung & ghi chú",
+            "advances" or "advanceRequestFlow" => key is "requestDate" or "deductPeriod" or "amount" or "status" ? "Thông tin tạm ứng & kỳ trừ" : "Lý do & ghi chú",
+            "attendance" => key is "period" or "shiftName" or "standardDays" or "workedDays" or "paidLeaveDays" or "unpaidLeaveDays" or "status" ? "Công chuẩn & ngày công" : key is "lateCount" or "lateMinutes" or "otWeekdayHours" or "otWeekendHours" or "otHolidayHours" ? "Đi muộn & Tăng ca (OT)" : "Ghi chú",
             "dependents" => key is "isTaxDependent" or "deductionStart" or "deductionEnd" or "taxCode" ? "Giảm trừ gia cảnh (Thuế TNCN)" : "Thông tin thân nhân & liên hệ",
             "assets" => key is "assetCode" or "assetName" or "category" or "serialNumber" or "value" ? "Thông tin tài sản" : "Bàn giao & thu hồi",
             "insurance" => key is "eventType" or "effectiveDate" or "insuranceSalary" or "status" ? "Nghiệp vụ BHXH" : "Thông tin sổ BHXH & BHYT",
             "training" => key is "courseName" or "recordType" or "provider" or "certificateNo" or "result" ? "Thông tin khóa học / chứng chỉ" : "Thời hạn, chi phí & cam kết",
-            "reviews" => key is "reviewType" or "period" or "reviewDate" or "reviewer" or "score" or "rating" or "recommendation" ? "Kết quả đánh giá" : "Nhận xét chi tiết",
-            "candidates" => key is "department" or "position" or "source" or "appliedDate" or "expectedSalary" or "interviewDate" or "interviewer" or "stage" ? "Thông tin ứng tuyển & phỏng vấn" : "Hồ sơ ứng viên",
+            "reviews" => key is "reviewType" or "period" or "reviewDate" or "reviewer" or "selfScore" or "managerScore" or "score" or "kpiCompletion" or "payrollPeriod" or "rating" or "recommendation" ? "Kết quả đánh giá & KPI" : "Nhận xét chi tiết",
+            "candidates" => key is "department" or "position" or "source" or "appliedDate" or "expectedSalary" or "offerSalary" or "expectedJoinDate" or "interviewDate" or "interviewer" or "interviewScore" or "stage" or "rejectReason" ? "Thông tin ứng tuyển, phỏng vấn & Offer" : "Hồ sơ ứng viên",
+            "rules" => key is "taxRegime" or "standardWorkDays" or "workHoursPerDay" or "insuranceCap" or "lunchAllowanceExempt" ? "Chính sách Chấm công, BHXH & Thuế TNCN" : "Quy tắc thử việc, hợp đồng & cảnh báo",
             "leaveFlow" => "Quyết định nghỉ việc", "statuses" => "Tình trạng & công tác", "users" => "Thông tin tài khoản",
-            "password" => "Thông tin bảo mật", "rules" => "Cấu hình tính toán", _ => "Thông tin chi tiết"
+            "password" => "Thông tin bảo mật", _ => "Thông tin chi tiết"
         };
     }
     static SolidColorBrush Brush(string color) => Ui.Brush(color);

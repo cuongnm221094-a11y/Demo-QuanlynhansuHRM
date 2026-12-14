@@ -150,51 +150,123 @@ public static class DocumentTemplates
         else WriteOfficialHtml(path, docTitle, appName, paragraphs, ("NGƯỜI ĐỀ NGHỊ", "ĐẠI DIỆN ĐƠN VỊ"));
     }
 
-    public static void WritePayslipHtml(string path, JsonObject row, string appName)
+    public static void WriteOfferLetter(string path, JsonObject candidate, string appName, bool docx)
+    {
+        var docTitle = "THƯ MỜI NHẬN VIỆC (OFFER LETTER)";
+        var salaryStr = S(candidate, "offerSalary") != "" ? MoneyVi(S(candidate, "offerSalary")) : (S(candidate, "expectedSalary") != "" ? MoneyVi(S(candidate, "expectedSalary")) : "Theo thỏa thuận");
+        var joinDate = S(candidate, "expectedJoinDate") != "" ? DateVi(S(candidate, "expectedJoinDate")) : "……/……/……";
+
+        var paragraphs = new List<(string Text, bool Bold, bool Center, int Size)>
+        {
+            (appName.ToUpperInvariant(), true, true, 12),
+            ("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM · Độc lập – Tự do – Hạnh phúc", true, true, 11),
+            ($"Ngày {DateTime.Today:dd} tháng {DateTime.Today:MM} năm {DateTime.Today:yyyy}", false, true, 11),
+            ("", false, false, 11),
+            (docTitle, true, true, 16),
+            ($"Kính gửi Ông / Bà: {S(candidate, "fullName")}", true, false, 12),
+            ($"Điện thoại: {S(candidate, "phone")}    Email: {S(candidate, "email")}", false, false, 11),
+            ($"Chúc mừng Ông / Bà đã vượt qua các vòng phỏng vấn tuyển dụng. {appName} trân trọng gửi Thư mời nhận việc với các thông tin chi tiết sau:", false, false, 11),
+            ("1. Vị trí & Phòng ban công tác:", true, false, 12),
+            ($"- Chức danh / Vị trí: {S(candidate, "position")}", false, false, 11),
+            ($"- Bộ phận / Phòng ban: {S(candidate, "department")}", false, false, 11),
+            ($"- Ngày dự kiến nhận việc: {joinDate}", true, false, 11),
+            ("2. Chế độ thu nhập & Phúc lợi:", true, false, 12),
+            ($"- Mức thu nhập đề nghị: {salaryStr} / tháng", true, false, 11),
+            ("- Chế độ bảo hiểm (BHXH, BHYT, BHTN), phép năm, đánh giá KPI và thưởng lễ/Tết theo Quy chế công ty và Bộ luật Lao động Việt Nam.", false, false, 11),
+            ("3. Hồ sơ cần chuẩn bị khi nhận việc:", true, false, 12),
+            ("- CCCD gắn chip (bản sao công chứng), Sơ yếu lý lịch, Bằng cấp/Chứng chỉ liên quan, Số tài khoản ngân hàng và Mã số thuế / BHXH (nếu có).", false, false, 11),
+            ($"- Ghi chú bổ sung: {(S(candidate, "notes") == "" ? "Vui lòng xác nhận phản hồi trước ngày nhận việc." : S(candidate, "notes"))}", false, false, 11),
+            ($"Rất mong được chào đón Ông / Bà gia nhập đội ngũ {appName}!", false, false, 11)
+        };
+
+        if (docx) WriteDocx(path, docTitle, paragraphs, ("XÁC NHẬN CỦA ỨNG VIÊN", "ĐẠI DIỆN BỘ PHẬN NHÂN SỰ"));
+        else WriteOfficialHtml(path, docTitle, appName, paragraphs, ("XÁC NHẬN CỦA ỨNG VIÊN", "ĐẠI DIỆN " + appName.ToUpperInvariant()));
+    }
+
+    static string PayslipBodyHtml(JsonObject row, string appName, bool includePrintButton)
     {
         var period = S(row, "period");
+        var regime = S(row, "taxRegime") == "2020" ? "Biểu 7 bậc (2020)" : "Biểu 5 bậc (Luật 2026)";
         var sb = new StringBuilder();
-        sb.AppendLine("<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\">");
-        sb.AppendLine($"<title>Phiếu lương {E(period)} · {E(S(row, "employeeName"))}</title>");
-        sb.AppendLine("""
-            <style>
-              * { box-sizing: border-box; }
-              body { font-family: "Segoe UI", system-ui, sans-serif; color: #172B39; background: #F4F7FA; margin: 0; padding: 24px; }
-              .slip { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #DCE6ED; border-radius: 12px; padding: 28px 34px; }
-              .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0F665E; padding-bottom: 14px; margin-bottom: 18px; }
-              .brand { font-size: 12px; font-weight: 700; color: #0F665E; text-transform: uppercase; }
-              h1 { margin: 4px 0; font-size: 22px; }
-              .sub { color: #506574; font-size: 13px; }
-              .btn { background: #0F665E; color: #fff; border: 0; border-radius: 7px; padding: 8px 15px; font-weight: 600; cursor: pointer; }
-              table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13.5px; }
-              th, td { border: 1px solid #DCE6ED; padding: 8px 11px; }
-              th { background: #F4F7FA; text-align: left; color: #34415A; }
-              td.num { text-align: right; font-variant-numeric: tabular-nums; }
-              tr.total td { background: #E8F4F0; font-weight: 700; color: #0F665E; font-size: 15px; }
-              @media print { body { background: #fff; padding: 0; } .slip { border: 0; } .btn { display: none; } }
-            </style>
-            """);
-        sb.AppendLine("</head><body><div class=\"slip\">");
-        sb.AppendLine($"<div class=\"head\"><div><div class=\"brand\">{E(appName)} · PHIẾU LƯƠNG CÁ NHÂN</div><h1>Kỳ lương tháng {E(period)}</h1><div class=\"sub\">{E(S(row, "employeeName"))} · {E(S(row, "department"))} · {E(S(row, "position"))}</div></div><button class=\"btn\" onclick=\"window.print()\">In / Lưu PDF</button></div>");
+        sb.AppendLine("<div class=\"slip\">");
+        sb.Append($"<div class=\"head\"><div><div class=\"brand\">{E(appName)} · PHIẾU LƯƠNG CÁ NHÂN</div><h1>Kỳ lương tháng {E(period)}</h1><div class=\"sub\">{E(S(row, "employeeName"))} · {E(S(row, "department"))} · {E(S(row, "position"))}</div></div>");
+        if (includePrintButton) sb.Append("<button class=\"btn\" onclick=\"window.print()\">In / Lưu PDF</button>");
+        sb.AppendLine("</div>");
         sb.AppendLine("<table><thead><tr><th>Khoản mục</th><th style=\"text-align:right\">Giá trị</th></tr></thead><tbody>");
         void Row(string label, string val) => sb.AppendLine($"<tr><td>{E(label)}</td><td class=\"num\">{E(val)}</td></tr>");
         Row("Ngày công chuẩn / Thực tế", $"{S(row, "standardDays")} ngày / {S(row, "workedDays")} ngày");
         Row("Nghỉ hưởng lương / Nghỉ không lương", $"{S(row, "paidLeaveDays")} ngày / {S(row, "unpaidLeaveDays")} ngày");
+        var otW = S(row, "otWeekdayHours"); var otWe = S(row, "otWeekendHours"); var otH = S(row, "otHolidayHours");
+        if ((otW != "" && otW != "0") || (otWe != "" && otWe != "0") || (otH != "" && otH != "0"))
+            Row("Giờ tăng ca (150% / 200% / 300%)", $"{(otW == "" ? "0" : otW)}h / {(otWe == "" ? "0" : otWe)}h / {(otH == "" ? "0" : otH)}h");
         Row("Lương cơ bản", MoneyVi(S(row, "baseSalary")));
-        Row("Lương KPI", MoneyVi(S(row, "kpi")));
+        var kpiPct = S(row, "kpiPercent");
+        var kpiVal = S(row, "actualKpi") != "" ? S(row, "actualKpi") : S(row, "kpi");
+        Row(kpiPct != "" && kpiPct != "100" ? $"Lương KPI (Đạt {kpiPct}%)" : "Lương KPI", MoneyVi(kpiVal));
         Row("Phụ cấp", MoneyVi(S(row, "allowance")));
+        if (S(row, "otPay") != "" && S(row, "otPay") != "0")
+            Row($"Lương tăng ca OT (Miễn thuế: {MoneyVi(S(row, "otTaxExempt"))})", MoneyVi(S(row, "otPay")));
         Row("Thưởng trong kỳ", MoneyVi(S(row, "bonus")));
         Row("Tổng thu nhập (Gross)", MoneyVi(S(row, "grossSalary")));
         Row("BHXH NLĐ đóng (8%)", "- " + MoneyVi(S(row, "bhxhEmployee")));
         Row("BHYT NLĐ đóng (1.5%)", "- " + MoneyVi(S(row, "bhytEmployee")));
         Row("BHTN NLĐ đóng (1%)", "- " + MoneyVi(S(row, "bhtnEmployee")));
-        Row($"Thuế TNCN (Số người phụ thuộc: {S(row, "dependentCount")})", "- " + MoneyVi(S(row, "pitTax")));
+        Row($"Thuế TNCN ({regime} · NPT: {S(row, "dependentCount")})", "- " + MoneyVi(S(row, "pitTax")));
+        if (S(row, "advanceDeduction") != "" && S(row, "advanceDeduction") != "0")
+            Row("Khấu trừ tạm ứng lương", "- " + MoneyVi(S(row, "advanceDeduction")));
         Row("Khấu trừ / Kỷ luật khác", "- " + MoneyVi(S(row, "deduction")));
         sb.AppendLine($"<tr class=\"total\"><td>THỰC LĨNH (NET)</td><td class=\"num\">{E(MoneyVi(S(row, "netSalary")))}</td></tr>");
         sb.AppendLine("</tbody></table>");
-        sb.AppendLine($"<p class=\"sub\" style=\"margin-top:16px\">Tài khoản nhận lương: <strong>{E(S(row, "bankAccount"))}</strong> — {E(S(row, "bank"))} · Trạng thái: <strong>{E(S(row, "status"))}</strong></p>");
+        sb.AppendLine($"<p class=\"sub\" style=\"margin-top:14px\">Tài khoản nhận lương: <strong>{E(S(row, "bankAccount"))}</strong> — {E(S(row, "bank"))} · Trạng thái: <strong>{E(S(row, "status"))}</strong></p>");
         sb.AppendLine($"<p class=\"sub\" style=\"text-align:right\">Xuất từ {E(appName)} lúc {DateTime.Now:dd/MM/yyyy HH:mm}</p>");
-        sb.AppendLine("</div></body></html>");
+        sb.AppendLine("</div>");
+        return sb.ToString();
+    }
+
+    const string PayslipCss = """
+        <style>
+          * { box-sizing: border-box; }
+          body { font-family: "Segoe UI", system-ui, sans-serif; color: #172B39; background: #F4F7FA; margin: 0; padding: 24px; }
+          .toolbar { max-width: 760px; margin: 0 auto 14px; display: flex; justify-content: space-between; align-items: center; }
+          .slip { max-width: 760px; margin: 0 auto 24px; background: #fff; border: 1px solid #DCE6ED; border-radius: 12px; padding: 26px 32px; page-break-after: always; }
+          .slip:last-child { page-break-after: auto; }
+          .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0F665E; padding-bottom: 14px; margin-bottom: 16px; }
+          .brand { font-size: 12px; font-weight: 700; color: #0F665E; text-transform: uppercase; }
+          h1 { margin: 4px 0; font-size: 21px; }
+          .sub { color: #506574; font-size: 13px; }
+          .btn { background: #0F665E; color: #fff; border: 0; border-radius: 7px; padding: 8px 15px; font-weight: 600; cursor: pointer; }
+          table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+          th, td { border: 1px solid #DCE6ED; padding: 7px 10px; }
+          th { background: #F4F7FA; text-align: left; color: #34415A; }
+          td.num { text-align: right; font-variant-numeric: tabular-nums; }
+          tr.total td { background: #E8F4F0; font-weight: 700; color: #0F665E; font-size: 15px; }
+          @media print { body { background: #fff; padding: 0; } .toolbar, .btn { display: none; } .slip { border: 0; margin: 0; } }
+        </style>
+        """;
+
+    public static void WritePayslipHtml(string path, JsonObject row, string appName)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\">");
+        sb.AppendLine($"<title>Phiếu lương {E(S(row, "period"))} · {E(S(row, "employeeName"))}</title>");
+        sb.AppendLine(PayslipCss);
+        sb.AppendLine("</head><body>");
+        sb.Append(PayslipBodyHtml(row, appName, includePrintButton: true));
+        sb.AppendLine("</body></html>");
+        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+    }
+
+    public static void WriteBatchPayslipsHtml(string path, List<JsonObject> rows, string period, string appName)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\">");
+        sb.AppendLine($"<title>Tập phiếu lương kỳ {E(period)} · {E(appName)}</title>");
+        sb.AppendLine(PayslipCss);
+        sb.AppendLine("</head><body>");
+        sb.AppendLine($"<div class=\"toolbar\"><div class=\"sub\"><strong>{E(appName)}</strong> · Tập phiếu lương kỳ <strong>{E(period)}</strong> ({rows.Count} nhân sự — mỗi nhân sự 1 trang A4)</div><button class=\"btn\" onclick=\"window.print()\">In / Lưu PDF tất cả</button></div>");
+        foreach (var row in rows)
+            sb.Append(PayslipBodyHtml(row, appName, includePrintButton: false));
+        sb.AppendLine("</body></html>");
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
     }
 

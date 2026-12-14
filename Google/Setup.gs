@@ -40,7 +40,7 @@ function finishWorkspaceSetup_(){
   if(db.users.some(function(u){return u.email===owner&&u.role==='admin'&&cloudActive(u);})&&db.records('meta').some(function(m){return m.id==='schema'&&Number(m.value)===1;})){props.setProperty('SETUP_COMPLETE','1');return workspaceInformation();}
   if(db.users.length||CLOUD_KINDS.some(function(k){return db.records(k).length;}))throw new Error('Kho đã có dữ liệu. Không khởi tạo đè lên dữ liệu hiện tại.');
   db.users.push({id:uid(),username:owner,email:owner,role:'admin',active:1,googleSub:''});db.dirty.add('users');
-  db.setRules({probationDays:60,kpiRate:0.3,warningDays:60,termMode:'fixed'});
+  db.setRules({probationDays:60,kpiRate:0.3,warningDays:60,termMode:'fixed',taxRegime:'2026',standardWorkDays:26,workHoursPerDay:8,insuranceCap:46800000,lunchAllowanceExempt:0});
   Object.keys(CLOUD_TABLES).forEach(function(k){db.dirty.add(k);});db.audit(owner,'Thiết lập Google','',null,{version:CLOUD_VERSION});db.commit();
   props.setProperty('SETUP_COMPLETE','1');return workspaceInformation();
 }
@@ -75,7 +75,9 @@ function restoreGoogleSnapshot(){
     if(!snapshot.rules||typeof snapshot.rules!=='object'||Array.isArray(snapshot.rules)||!Array.isArray(snapshot.audit||[]))throw new Error('Cấu hình hoặc nhật ký trong bản sao không hợp lệ.');
     var rules=snapshot.rules,days=Number(rules.probationDays),rate=Number(rules.kpiRate),warning=Number(rules.warningDays);
     if(!Number.isInteger(days)||days<1||days>365||!isFinite(rate)||rate<0||rate>1||!Number.isInteger(warning)||warning<1||warning>365||['calendar','fixed'].indexOf(rules.termMode)<0)throw new Error('Cấu hình trong bản sao không hợp lệ.');
-    snapshot.rules={probationDays:days,kpiRate:rate,warningDays:warning,termMode:rules.termMode};
+    var taxRegime=cloudString(rules.taxRegime)||'2026';
+    if(['2026','2020'].indexOf(taxRegime)<0)throw new Error('Cấu hình thuế trong bản sao không hợp lệ.');
+    snapshot.rules={probationDays:days,kpiRate:rate,warningDays:warning,termMode:rules.termMode,taxRegime:taxRegime,standardWorkDays:Number(rules.standardWorkDays)||26,workHoursPerDay:Number(rules.workHoursPerDay)||8,insuranceCap:rules.insuranceCap!=null?Number(rules.insuranceCap):46800000,lunchAllowanceExempt:Number(rules.lunchAllowanceExempt)||0};
     var old={format:'baolai-google-1',createdAt:nowIso(),users:db.users,records:CLOUD_KINDS.reduce(function(all,k){return all.concat(db.records(k));},[]),rules:db.rules(),audit:db.audits};
     folder.createFile('Truoc-khoi-phuc-'+Date.now()+'.json',JSON.stringify(old),MimeType.PLAIN_TEXT);
     CLOUD_KINDS.forEach(function(k){db.data[k]=snapshot.records.filter(function(r){return r.kind===k;});db.dirty.add(k);});

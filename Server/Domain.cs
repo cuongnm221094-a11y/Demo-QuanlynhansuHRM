@@ -8,7 +8,8 @@ public static class Domain
     public static readonly string[] Kinds =
     [
         "employees", "contracts", "statuses", "discipline", "salary", "files",
-        "dependents", "leaves", "assets", "insurance", "training", "reviews", "payroll", "candidates"
+        "dependents", "leaves", "assets", "insurance", "training", "reviews", "payroll", "candidates",
+        "attendance", "overtime", "advances"
     ];
 
     static readonly string[] DateFields =
@@ -17,15 +18,18 @@ public static class Domain
         "startDate", "endDate", "signedDate", "eventDate", "decisionDate",
         "effectiveDate", "terminationDate", "deductionStart", "deductionEnd",
         "assignedDate", "returnedDate", "expiryDate", "commitmentEndDate",
-        "reviewDate", "appliedDate", "interviewDate"
+        "reviewDate", "appliedDate", "interviewDate", "expectedJoinDate",
+        "workDate", "requestDate"
     ];
 
     static readonly string[] MoneyFields =
     [
         "currentSalary", "baseSalary", "kpi", "allowance", "insuranceSalary", "rewardAmount",
-        "value", "cost", "expectedSalary", "bonus", "deduction", "grossSalary",
+        "value", "cost", "expectedSalary", "offerSalary", "bonus", "deduction", "grossSalary",
         "bhxhEmployee", "bhytEmployee", "bhtnEmployee", "insuranceEmployer",
-        "taxableIncome", "pitTax", "netSalary"
+        "taxableIncome", "pitTax", "netSalary",
+        "amount", "otPay", "otTaxExempt", "taxExemptIncome", "actualKpi",
+        "personalDeduction", "advanceDeduction", "employerTotalCost"
     ];
 
     public static string S(this JsonObject o, string k) => o[k]?.ToString().Trim() ?? "";
@@ -94,26 +98,79 @@ public static class Domain
         return count == 0 ? 1m : count;
     }
 
-    /// <summary>Vietnam progressive 7-bracket PIT tax on monthly assessable income (VNĐ).</summary>
-    public static decimal CalculateVietnamesePitTax(decimal assessableIncome)
+    /// <summary>Vietnam Labor Code Art. 98 overtime multiplier (1.5 weekday, 2.0 weekend, 3.0 holiday).</summary>
+    public static decimal OvertimeMultiplier(string otType) => otType switch
+    {
+        var t when t.Contains("300") || t.Contains("lễ", StringComparison.OrdinalIgnoreCase) || t.Contains("Tết", StringComparison.OrdinalIgnoreCase) => 3.0m,
+        var t when t.Contains("200") || t.Contains("tuần", StringComparison.OrdinalIgnoreCase) => 2.0m,
+        _ => 1.5m
+    };
+
+    /// <summary>Personal deduction per month: 15.5M VNĐ under 2026 Resolution 110/2025/UBTVQH15, or 11M under 2020 regime.</summary>
+    public static decimal PersonalDeduction(string taxRegime = "2026") => taxRegime == "2020" ? 11_000_000m : 15_500_000m;
+
+    /// <summary>Dependent deduction per month: 6.2M VNĐ under 2026 Resolution 110/2025/UBTVQH15, or 4.4M under 2020 regime.</summary>
+    public static decimal DependentDeduction(string taxRegime = "2026") => taxRegime == "2020" ? 4_400_000m : 6_200_000m;
+
+    /// <summary>Vietnam progressive monthly PIT tax: 5-bracket 2026 Law 109/2025/QH15 (default) or legacy 7-bracket 2020.</summary>
+    public static decimal CalculateVietnamesePitTax(decimal assessableIncome, string taxRegime = "2026")
     {
         if (assessableIncome <= 0m) return 0m;
-        decimal tax = 0m;
-        var brackets = new (decimal Limit, decimal Rate)[]
-        {
-            (5_000_000m, 0.05m),
-            (10_000_000m, 0.10m),
-            (18_000_000m, 0.15m),
-            (32_000_000m, 0.20m),
-            (52_000_000m, 0.25m),
-            (80_000_000m, 0.30m),
-            (decimal.MaxValue, 0.35m)
-        };
-        decimal prev = 0m;
+        var brackets = taxRegime == "2020"
+            ? new (decimal Limit, decimal Rate)[]
+            {
+                (5_000_000m, 0.05m),
+                (10_000_000m, 0.10m),
+                (18_000_000m, 0.15m),
+                (32_000_000m, 0.20m),
+                (52_000_000m, 0.25m),
+                (80_000_000m, 0.30m),
+                (decimal.MaxValue, 0.35m)
+            }
+            : new (decimal Limit, decimal Rate)[]
+            {
+                (10_000_000m, 0.05m),
+                (30_000_000m, 0.10m),
+                (60_000_000m, 0.20m),
+                (100_000_000m, 0.30m),
+                (decimal.MaxValue, 0.35m)
+            };
+        return CalculateProgressiveTax(assessableIncome, brackets);
+    }
+
+    /// <summary>Vietnam progressive annual PIT tax for year-end settlement (05/QTT-TNCN).</summary>
+    public static decimal CalculateAnnualVietnamesePitTax(decimal annualAssessableIncome, string taxRegime = "2026")
+    {
+        if (annualAssessableIncome <= 0m) return 0m;
+        var brackets = taxRegime == "2020"
+            ? new (decimal Limit, decimal Rate)[]
+            {
+                (60_000_000m, 0.05m),
+                (120_000_000m, 0.10m),
+                (216_000_000m, 0.15m),
+                (384_000_000m, 0.20m),
+                (624_000_000m, 0.25m),
+                (960_000_000m, 0.30m),
+                (decimal.MaxValue, 0.35m)
+            }
+            : new (decimal Limit, decimal Rate)[]
+            {
+                (120_000_000m, 0.05m),
+                (360_000_000m, 0.10m),
+                (720_000_000m, 0.20m),
+                (1_200_000_000m, 0.30m),
+                (decimal.MaxValue, 0.35m)
+            };
+        return CalculateProgressiveTax(annualAssessableIncome, brackets);
+    }
+
+    static decimal CalculateProgressiveTax(decimal income, (decimal Limit, decimal Rate)[] brackets)
+    {
+        decimal tax = 0m, prev = 0m;
         foreach (var (limit, rate) in brackets)
         {
-            if (assessableIncome <= prev) break;
-            var slice = Math.Min(assessableIncome, limit) - prev;
+            if (income <= prev) break;
+            var slice = Math.Min(income, limit) - prev;
             tax += slice * rate;
             prev = limit;
         }
@@ -258,8 +315,15 @@ public static class Domain
         {
             if (o.S("reviewType") == "" || o.S("period") == "" || o.D("reviewDate") == null || o.S("rating") == "")
                 return "Cần loại đánh giá, kỳ đánh giá, ngày đánh giá và xếp loại.";
-            if (o.S("score") != "" && (!decimal.TryParse(o.S("score"), NumberStyles.Number, CultureInfo.InvariantCulture, out var sc) || sc < 0 || sc > 100))
-                return "Điểm đánh giá phải từ 0 đến 100.";
+            foreach (var sf in new[] { "score", "selfScore", "managerScore" })
+            {
+                if (o.S(sf) != "" && (!decimal.TryParse(o.S(sf), NumberStyles.Number, CultureInfo.InvariantCulture, out var sc) || sc < 0 || sc > 100))
+                    return "Điểm đánh giá phải từ 0 đến 100.";
+            }
+            if (o.S("kpiCompletion") != "" && (!decimal.TryParse(o.S("kpiCompletion"), NumberStyles.Number, CultureInfo.InvariantCulture, out var kp) || kp < 0 || kp > 300))
+                return "Tỷ lệ hoàn thành KPI (%) phải từ 0 đến 300.";
+            if (o.S("payrollPeriod") != "" && !DateOnly.TryParseExact(o.S("payrollPeriod") + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                return "Kỳ lương áp dụng KPI phải có dạng yyyy-MM (ví dụ 2026-12).";
         }
 
         if (kind == "candidates")
@@ -268,6 +332,8 @@ public static class Domain
                 return "Cần họ tên ứng viên và ngày ứng tuyển.";
             if (o.S("stage") == "")
                 return "Cần chọn giai đoạn tuyển dụng.";
+            if (o.S("interviewScore") != "" && (!decimal.TryParse(o.S("interviewScore"), NumberStyles.Number, CultureInfo.InvariantCulture, out var isc) || isc < 0 || isc > 100))
+                return "Điểm phỏng vấn phải từ 0 đến 100.";
         }
 
         if (kind == "payroll")
@@ -278,6 +344,45 @@ public static class Domain
             var st = o.S("status");
             if (st != "" && st is not ("Nháp" or "Đã chốt" or "Đã chi trả"))
                 return "Trạng thái bảng lương không hợp lệ.";
+        }
+
+        if (kind == "attendance")
+        {
+            var period = o.S("period");
+            if (!DateOnly.TryParseExact(period + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                return "Kỳ chấm công phải có dạng yyyy-MM (ví dụ 2026-12).";
+            foreach (var nf in new[] { "standardDays", "workedDays", "paidLeaveDays", "unpaidLeaveDays", "lateCount", "lateMinutes", "otWeekdayHours", "otWeekendHours", "otHolidayHours" })
+            {
+                if (o.S(nf) != "" && (!decimal.TryParse(o.S(nf), NumberStyles.Number, CultureInfo.InvariantCulture, out var nv) || nv < 0))
+                    return $"Giá trị {nf} phải là số không âm.";
+            }
+            var st = o.S("status");
+            if (st != "" && st is not ("Nháp" or "Đã chốt"))
+                return "Trạng thái bảng chấm công phải là Nháp hoặc Đã chốt.";
+        }
+
+        if (kind == "overtime")
+        {
+            if (o.D("workDate") == null || o.S("otType") == "")
+                return "Cần ngày làm thêm và loại tăng ca.";
+            if (!decimal.TryParse(o.S("hours"), NumberStyles.Number, CultureInfo.InvariantCulture, out var hrs) || hrs <= 0 || hrs > 12)
+                return "Số giờ tăng ca trong ngày phải lớn hơn 0 và tối đa 12 giờ.";
+            var st = o.S("status");
+            if (st != "" && st is not ("Chờ duyệt" or "Đã duyệt" or "Từ chối" or "Đã hủy"))
+                return "Trạng thái đơn tăng ca không hợp lệ.";
+        }
+
+        if (kind == "advances")
+        {
+            if (o.D("requestDate") == null)
+                return "Cần ngày đề nghị tạm ứng.";
+            if (!DateOnly.TryParseExact(o.S("deductPeriod") + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                return "Kỳ khấu trừ tạm ứng phải có dạng yyyy-MM (ví dụ 2026-12).";
+            if (!decimal.TryParse(o.S("amount"), NumberStyles.Number, CultureInfo.InvariantCulture, out var amt) || amt <= 0)
+                return "Số tiền tạm ứng phải lớn hơn 0.";
+            var st = o.S("status");
+            if (st != "" && st is not ("Chờ duyệt" or "Đã duyệt" or "Đã khấu trừ" or "Từ chối" or "Đã hủy"))
+                return "Trạng thái tạm ứng không hợp lệ.";
         }
 
         return null;
@@ -365,6 +470,21 @@ public static class Domain
 
         if (kind == "payroll" && result.S("status") == "")
             result["status"] = "Nháp";
+
+        if (kind == "attendance")
+        {
+            if (result.S("status") == "") result["status"] = "Nháp";
+            if (result.S("shiftName") == "") result["shiftName"] = "Hành chính (8h)";
+        }
+
+        if (kind == "overtime")
+        {
+            if (result.S("status") == "") result["status"] = "Đã duyệt";
+            if (result.S("multiplier") == "") result["multiplier"] = OvertimeMultiplier(result.S("otType")).ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        if (kind == "advances" && result.S("status") == "")
+            result["status"] = "Đã duyệt";
 
         if (kind == "employees")
         {

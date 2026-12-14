@@ -2,7 +2,8 @@
 var Domain = (function () {
   var kinds = [
     'employees', 'contracts', 'statuses', 'discipline', 'salary', 'files',
-    'dependents', 'leaves', 'assets', 'insurance', 'training', 'reviews', 'payroll', 'candidates'
+    'dependents', 'leaves', 'assets', 'insurance', 'training', 'reviews', 'payroll', 'candidates',
+    'attendance', 'overtime', 'advances'
   ];
   function s(o, k) { return o && o[k] !== null && o[k] !== undefined ? String(o[k]).trim() : ''; }
   function date(value) {
@@ -46,17 +47,36 @@ var Domain = (function () {
     }
     return count === 0 ? 1 : count;
   }
-  function pitTax(assessableIncome) {
-    if (!Number.isFinite(assessableIncome) || assessableIncome <= 0) return 0;
-    var brackets = [[5000000, 0.05], [10000000, 0.10], [18000000, 0.15], [32000000, 0.20], [52000000, 0.25], [80000000, 0.30], [Infinity, 0.35]];
+  function overtimeMultiplier(otType) {
+    var t = String(otType || '').toLowerCase();
+    if (t.indexOf('300') >= 0 || t.indexOf('lễ') >= 0 || t.indexOf('tết') >= 0) return 3.0;
+    if (t.indexOf('200') >= 0 || t.indexOf('tuần') >= 0) return 2.0;
+    return 1.5;
+  }
+  function personalDeduction(taxRegime) { return taxRegime === '2020' ? 11000000 : 15500000; }
+  function dependentDeduction(taxRegime) { return taxRegime === '2020' ? 4400000 : 6200000; }
+  function progressiveTax(income, brackets) {
+    if (!Number.isFinite(income) || income <= 0) return 0;
     var tax = 0, prev = 0;
     for (var i = 0; i < brackets.length; i++) {
-      if (assessableIncome <= prev) break;
-      var slice = Math.min(assessableIncome, brackets[i][0]) - prev;
+      if (income <= prev) break;
+      var slice = Math.min(income, brackets[i][0]) - prev;
       tax += slice * brackets[i][1];
       prev = brackets[i][0];
     }
     return Math.round(tax);
+  }
+  function pitTax(assessableIncome, taxRegime) {
+    var brackets = taxRegime === '2020'
+      ? [[5000000, 0.05], [10000000, 0.10], [18000000, 0.15], [32000000, 0.20], [52000000, 0.25], [80000000, 0.30], [Infinity, 0.35]]
+      : [[10000000, 0.05], [30000000, 0.10], [60000000, 0.20], [100000000, 0.30], [Infinity, 0.35]];
+    return progressiveTax(assessableIncome, brackets);
+  }
+  function annualPitTax(annualAssessableIncome, taxRegime) {
+    var brackets = taxRegime === '2020'
+      ? [[60000000, 0.05], [120000000, 0.10], [216000000, 0.15], [384000000, 0.20], [624000000, 0.25], [960000000, 0.30], [Infinity, 0.35]]
+      : [[120000000, 0.05], [360000000, 0.10], [720000000, 0.20], [1200000000, 0.30], [Infinity, 0.35]];
+    return progressiveTax(annualAssessableIncome, brackets);
   }
   function validate(kind, o, db, id, context) {
     if (kinds.indexOf(kind) < 0 || kind === 'files') return 'Loại dữ liệu không hợp lệ.';
@@ -81,15 +101,16 @@ var Domain = (function () {
       'birthDate', 'idDate', 'idExpiryDate', 'joinDate', 'probationStart', 'probationEnd',
       'startDate', 'endDate', 'signedDate', 'eventDate', 'decisionDate', 'effectiveDate', 'terminationDate',
       'deductionStart', 'deductionEnd', 'assignedDate', 'returnedDate', 'expiryDate', 'commitmentEndDate',
-      'reviewDate', 'appliedDate', 'interviewDate'
+      'reviewDate', 'appliedDate', 'interviewDate', 'expectedJoinDate', 'workDate', 'requestDate'
     ];
     for (var i = 0; i < dates.length; i++) if (s(o, dates[i]) && !d(o, dates[i])) return 'Ngày ' + dates[i] + ' cần có dạng yyyy-MM-dd.';
     if (d(o, 'birthDate') && d(o, 'birthDate') > today()) return 'Ngày sinh không được ở tương lai.';
     if (d(o, 'probationEnd') && d(o, 'probationStart') && d(o, 'probationEnd') < d(o, 'probationStart')) return 'Ngày hết thử việc phải từ ngày bắt đầu trở đi.';
     var money = [
       'currentSalary', 'baseSalary', 'kpi', 'allowance', 'insuranceSalary', 'rewardAmount',
-      'value', 'cost', 'expectedSalary', 'bonus', 'deduction', 'grossSalary',
-      'bhxhEmployee', 'bhytEmployee', 'bhtnEmployee', 'insuranceEmployer', 'taxableIncome', 'pitTax', 'netSalary'
+      'value', 'cost', 'expectedSalary', 'offerSalary', 'bonus', 'deduction', 'grossSalary',
+      'bhxhEmployee', 'bhytEmployee', 'bhtnEmployee', 'insuranceEmployer', 'taxableIncome', 'pitTax', 'netSalary',
+      'amount', 'otPay', 'otTaxExempt', 'taxExemptIncome', 'actualKpi', 'personalDeduction', 'advanceDeduction', 'employerTotalCost'
     ];
     for (var j = 0; j < money.length; j++) if (s(o, money[j]) && (!Number.isFinite(number(s(o, money[j]))) || number(s(o, money[j])) < 0)) return 'Giá trị ' + money[j] + ' phải là số không âm.';
     if (kind === 'contracts') {
@@ -130,15 +151,42 @@ var Domain = (function () {
     }
     if (kind === 'reviews') {
       if (!s(o, 'reviewType') || !s(o, 'period') || !d(o, 'reviewDate') || !s(o, 'rating')) return 'Cần loại đánh giá, kỳ đánh giá, ngày đánh giá và xếp loại.';
-      if (s(o, 'score') && (!Number.isFinite(number(s(o, 'score'))) || number(s(o, 'score')) < 0 || number(s(o, 'score')) > 100)) return 'Điểm đánh giá phải từ 0 đến 100.';
+      var scoreFields = ['score', 'selfScore', 'managerScore'];
+      for (var sf = 0; sf < scoreFields.length; sf++) {
+        if (s(o, scoreFields[sf]) && (!Number.isFinite(number(s(o, scoreFields[sf]))) || number(s(o, scoreFields[sf])) < 0 || number(s(o, scoreFields[sf])) > 100)) return 'Điểm đánh giá phải từ 0 đến 100.';
+      }
+      if (s(o, 'kpiCompletion') && (!Number.isFinite(number(s(o, 'kpiCompletion'))) || number(s(o, 'kpiCompletion')) < 0 || number(s(o, 'kpiCompletion')) > 300)) return 'Tỷ lệ hoàn thành KPI (%) phải từ 0 đến 300.';
+      if (s(o, 'payrollPeriod') && !date(s(o, 'payrollPeriod') + '-01')) return 'Kỳ lương áp dụng KPI phải có dạng yyyy-MM (ví dụ 2026-12).';
     }
     if (kind === 'candidates') {
       if (!s(o, 'fullName') || !d(o, 'appliedDate')) return 'Cần họ tên ứng viên và ngày ứng tuyển.';
       if (!s(o, 'stage')) return 'Cần chọn giai đoạn tuyển dụng.';
+      if (s(o, 'interviewScore') && (!Number.isFinite(number(s(o, 'interviewScore'))) || number(s(o, 'interviewScore')) < 0 || number(s(o, 'interviewScore')) > 100)) return 'Điểm phỏng vấn phải từ 0 đến 100.';
     }
     if (kind === 'payroll') {
       if (!date(s(o, 'period') + '-01')) return 'Kỳ lương phải có dạng yyyy-MM (ví dụ 2026-12).';
       if (s(o, 'status') && ['Nháp', 'Đã chốt', 'Đã chi trả'].indexOf(s(o, 'status')) < 0) return 'Trạng thái bảng lương không hợp lệ.';
+    }
+    if (kind === 'attendance') {
+      if (!date(s(o, 'period') + '-01')) return 'Kỳ chấm công phải có dạng yyyy-MM (ví dụ 2026-12).';
+      var attNums = ['standardDays', 'workedDays', 'paidLeaveDays', 'unpaidLeaveDays', 'lateCount', 'lateMinutes', 'otWeekdayHours', 'otWeekendHours', 'otHolidayHours'];
+      for (var an = 0; an < attNums.length; an++) {
+        if (s(o, attNums[an]) && (!Number.isFinite(number(s(o, attNums[an]))) || number(s(o, attNums[an])) < 0)) return 'Giá trị ' + attNums[an] + ' phải là số không âm.';
+      }
+      if (s(o, 'status') && ['Nháp', 'Đã chốt'].indexOf(s(o, 'status')) < 0) return 'Trạng thái bảng chấm công phải là Nháp hoặc Đã chốt.';
+    }
+    if (kind === 'overtime') {
+      if (!d(o, 'workDate') || !s(o, 'otType')) return 'Cần ngày làm thêm và loại tăng ca.';
+      var hrs = number(s(o, 'hours'));
+      if (!Number.isFinite(hrs) || hrs <= 0 || hrs > 12) return 'Số giờ tăng ca trong ngày phải lớn hơn 0 và tối đa 12 giờ.';
+      if (s(o, 'status') && ['Chờ duyệt', 'Đã duyệt', 'Từ chối', 'Đã hủy'].indexOf(s(o, 'status')) < 0) return 'Trạng thái đơn tăng ca không hợp lệ.';
+    }
+    if (kind === 'advances') {
+      if (!d(o, 'requestDate')) return 'Cần ngày đề nghị tạm ứng.';
+      if (!date(s(o, 'deductPeriod') + '-01')) return 'Kỳ khấu trừ tạm ứng phải có dạng yyyy-MM (ví dụ 2026-12).';
+      var amt = number(s(o, 'amount'));
+      if (!Number.isFinite(amt) || amt <= 0) return 'Số tiền tạm ứng phải lớn hơn 0.';
+      if (s(o, 'status') && ['Chờ duyệt', 'Đã duyệt', 'Đã khấu trừ', 'Từ chối', 'Đã hủy'].indexOf(s(o, 'status')) < 0) return 'Trạng thái tạm ứng không hợp lệ.';
     }
     return null;
   }
@@ -188,6 +236,15 @@ var Domain = (function () {
     if (kind === 'insurance' && !s(result, 'status')) result.status = 'Chờ thực hiện';
     if (kind === 'candidates' && !s(result, 'stage')) result.stage = 'Mới ứng tuyển';
     if (kind === 'payroll' && !s(result, 'status')) result.status = 'Nháp';
+    if (kind === 'attendance') {
+      if (!s(result, 'status')) result.status = 'Nháp';
+      if (!s(result, 'shiftName')) result.shiftName = 'Hành chính (8h)';
+    }
+    if (kind === 'overtime') {
+      if (!s(result, 'status')) result.status = 'Đã duyệt';
+      if (!s(result, 'multiplier')) result.multiplier = overtimeMultiplier(s(result, 'otType')).toFixed(1);
+    }
+    if (kind === 'advances' && !s(result, 'status')) result.status = 'Đã duyệt';
     if (kind === 'employees') {
       var changes = (statuses || db.records('statuses')).filter(function (x) { return s(x, 'employeeId') === s(o, 'id') && d(x, 'effectiveDate') && d(x, 'effectiveDate') <= today(); });
       changes.sort(function (a, b) { return compare(s(a, 'effectiveDate'), s(b, 'effectiveDate')) || compare(s(a, 'updatedAt'), s(b, 'updatedAt')); });
@@ -220,7 +277,8 @@ var Domain = (function () {
       'bankAccount', 'bank', 'idNumber', 'idDate', 'idExpiryDate', 'taxCode',
       'socialInsuranceNo', 'healthInsurancePlace', 'salaryRecordId', 'salaryEffectiveDate',
       'dependentCount', 'annualLeaveQuota', 'annualLeaveUsed', 'annualLeaveRemaining',
-      'unreturnedAssetsCount', 'activeInsuranceStatus', 'profileCompleteness', 'missingSummary'
+      'unreturnedAssetsCount', 'activeInsuranceStatus', 'profileCompleteness', 'missingSummary',
+      'monthOvertimeHours', 'pendingAdvanceAmount', 'latestReviewRating', 'latestReviewScore'
     ].forEach(function (key) { delete result[key]; });
     return result;
   }
@@ -228,7 +286,9 @@ var Domain = (function () {
   return {
     kinds: kinds, s: s, date: date, d: d, dateAdd: dateAdd, diffDays: diffDays,
     number: number, num: num, compare: compare, annualLeaveQuota: annualLeaveQuota,
-    countWorkingDays: countWorkingDays, pitTax: pitTax,
+    countWorkingDays: countWorkingDays, overtimeMultiplier: overtimeMultiplier,
+    personalDeduction: personalDeduction, dependentDeduction: dependentDeduction,
+    pitTax: pitTax, annualPitTax: annualPitTax,
     validate: validate, contractState: contractState, display: display, safe: safe
   };
 })();

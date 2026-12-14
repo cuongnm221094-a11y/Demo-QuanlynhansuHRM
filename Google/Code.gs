@@ -93,7 +93,18 @@ function cloudRoute(ctx,db,path,method,body) {
   if(path==='rules'&&method==='PUT'){
     cloudAdmin(ctx);var days=Number(body.probationDays),rate=Number(body.kpiRate),warning=Number(body.warningDays);
     if(!Number.isInteger(days)||days<1||days>365||!isFinite(rate)||rate<0||rate>1||!Number.isInteger(warning)||warning<1||warning>365||['calendar','fixed'].indexOf(body.termMode)<0)fail('Cấu hình không hợp lệ.');
-    var value={probationDays:days,kpiRate:rate,warningDays:warning,termMode:body.termMode};db.audit(ctx.username,'Cấu hình','rules',db.rules(),value);db.setRules(value);return {ok:true};
+    var taxRegime=cloudString(body.taxRegime)||'2026';
+    if(['2026','2020'].indexOf(taxRegime)<0)fail('Biểu thuế TNCN phải là 2026 (5 bậc) hoặc 2020 (7 bậc).');
+    var swd=cloudString(body.standardWorkDays)?Number(body.standardWorkDays):26;
+    if(!isFinite(swd)||swd<15||swd>31)fail('Ngày công chuẩn tháng phải từ 15 đến 31.');
+    var wh=cloudString(body.workHoursPerDay)?Number(body.workHoursPerDay):8;
+    if(!isFinite(wh)||wh<4||wh>12)fail('Số giờ làm việc/ngày phải từ 4 đến 12.');
+    var cap=cloudString(body.insuranceCap)?Number(body.insuranceCap):46800000;
+    if(!isFinite(cap)||cap<0)fail('Trần lương đóng BHXH phải là số không âm.');
+    var lunch=cloudString(body.lunchAllowanceExempt)?Number(body.lunchAllowanceExempt):0;
+    if(!isFinite(lunch)||lunch<0)fail('Phụ cấp miễn thuế TNCN phải là số không âm.');
+    var value={probationDays:days,kpiRate:rate,warningDays:warning,termMode:body.termMode,taxRegime:taxRegime,standardWorkDays:swd,workHoursPerDay:wh,insuranceCap:cap,lunchAllowanceExempt:lunch};
+    db.audit(ctx.username,'Cấu hình','rules',db.rules(),value);db.setRules(value);return {ok:true};
   }
   if((match=/^records\/([^/?]+)$/.exec(path))){
     var kind=match[1];if(CLOUD_PUBLIC_KINDS.indexOf(kind)<0)fail('Danh mục không hợp lệ.');if(!cloudCan(ctx,kind,method!=='GET'))fail('Bạn không có quyền truy cập danh mục này.',403);
@@ -121,11 +132,13 @@ function cloudRoute(ctx,db,path,method,body) {
 }
 function cloudSave(ctx,db,kind,body) {
   if(kind==='files')fail('Tải tài liệu qua chức năng Thêm tài liệu.');
-  if(ctx.role==='hr'&&['contracts','statuses','salary','discipline','leaves','payroll'].indexOf(kind)>=0)fail('Nghiệp vụ này cần tạo đề xuất hoặc quyền quản trị viên.',403);
+  if(ctx.role==='hr'&&['contracts','statuses','salary','discipline','leaves','overtime','advances','payroll'].indexOf(kind)>=0)fail('Nghiệp vụ này cần tạo đề xuất hoặc quyền quản trị viên.',403);
+  if(ctx.role==='hr'&&kind==='attendance'&&cloudString(body.status)==='Đã chốt')fail('Chỉ quản trị viên được chốt bảng chấm công.',403);
   var id=cloudString(body.id)||uid(),old=db.record(id);
   if(!/^[0-9a-fA-F-]{36}$/.test(id))fail('ID không hợp lệ.');
   if(old&&(old.kind!==kind||String(old.version)!==String(body.version)))fail('Hồ sơ đã được người khác cập nhật. Tải lại và đối chiếu trước khi lưu.',409);
   if(old&&kind==='payroll'&&['Đã chốt','Đã chi trả'].indexOf(cloudString(old.status))>=0)fail('Bảng lương đã chốt hoặc đã chi trả không thể chỉnh sửa trực tiếp.');
+  if(old&&kind==='attendance'&&cloudString(old.status)==='Đã chốt')fail('Bảng chấm công đã chốt không thể chỉnh sửa trực tiếp.');
   var error=Operations.validateAssignment(body,db,old);if(error)fail(error);error=Domain.validate(kind,body,db,id);if(error)fail(error);
   if(old&&cloudString(old.sourceRecordId))fail('Bản ghi này sinh từ nghiệp vụ liên kết. Chỉnh tại hợp đồng/quyết định nguồn.');
   if(old&&kind!=='employees'&&kind!=='candidates'&&old.employeeId!==body.employeeId)fail('Không chuyển bản ghi lịch sử sang nhân viên khác.');
@@ -133,7 +146,7 @@ function cloudSave(ctx,db,kind,body) {
   if(old&&kind==='contracts'&&(cloudString(old.workRecordId)||cloudString(old.salaryRecordId)))fail('Mở hồ sơ nhân viên và dùng chức năng sửa hợp đồng liên kết.');
   if(old&&kind==='employees'&&['department','position','status','departmentId','positionId'].some(function(k){return cloudString(old[k])!==cloudString(body[k]);}))fail('Thay đổi công việc hoặc trạng thái bằng nghiệp vụ Điều chuyển / Nghỉ việc để lưu lịch sử.');
   var value=clone(body);
-  ['age','birthMonth','tenure','tenureDays','remainingDays','state','overlap','employeeName','managerName','dependentCount','annualLeaveQuota','annualLeaveUsed','annualLeaveRemaining','unreturnedAssetsCount','activeInsuranceStatus','profileCompleteness','missingSummary'].forEach(function(k){delete value[k];});
+  ['age','birthMonth','tenure','tenureDays','remainingDays','state','overlap','employeeName','managerName','dependentCount','annualLeaveQuota','annualLeaveUsed','annualLeaveRemaining','unreturnedAssetsCount','activeInsuranceStatus','profileCompleteness','missingSummary','monthOvertimeHours','pendingAdvanceAmount','latestReviewRating','latestReviewScore'].forEach(function(k){delete value[k];});
   value.id=id;value.kind=kind;value.version=Number(old&&old.version||0)+1;value.updatedAt=nowIso();db.put(value);
   db.audit(ctx.username,old?'Sửa '+kind:'Tạo '+kind,id,old,value);if(kind!=='employees'&&kind!=='candidates')Workspace.bumpEmployee(db,value.employeeId,ctx.username,'Cập nhật liên kết '+kind);return cloudPublic(ctx,db,value);
 }

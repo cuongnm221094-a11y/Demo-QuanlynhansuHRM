@@ -177,6 +177,9 @@ public partial class MainWindow {
         if(status=="Thử việc")AddDetail("Hết thử việc",Value("probationEnd"));
         if(role!="viewer"&&employee["profileCompleteness"]!=null)AddDetail("Hoàn thiện",Value("profileCompleteness")+"%");
         if(role!="viewer"&&employee["annualLeaveQuota"]!=null)AddDetail("Phép năm",$"{Value("annualLeaveRemaining")} / {Value("annualLeaveQuota")} ngày");
+        if(role!="viewer"&&Value("monthOvertimeHours") is string ot&&ot.Length>0&&ot!="0")AddDetail("OT tháng này",ot+" giờ");
+        if(role!="viewer"&&Value("pendingAdvanceAmount") is string adv&&adv.Length>0&&adv!="0")AddDetail("Tạm ứng chờ trừ",adv+" đ");
+        if(role!="viewer"&&Value("latestReviewRating").Length>0)AddDetail("Đánh giá gần nhất",Value("latestReviewRating"));
 
         var related=new StackPanel();
         var relatedCard=Ui.Card(related,new Thickness(12,9,12,9));
@@ -190,10 +193,12 @@ public partial class MainWindow {
         AddLink("Hợp đồng","\uE8A5","contracts",Value("currentContractId"));
         AddLink("Công tác","\uE8AB","statuses");
         if(role!="viewer"){
-            AddLink("Kỷ luật","\uE7BA","discipline");
-            AddLink("Tài liệu","\uE8B7","files");
             AddLink("Nghỉ phép","\uE787","leaves");
+            AddLink("Tăng ca (OT)","\uE916","overtime");
+            AddLink("Tạm ứng","\uE8C7","advances");
+            AddLink("Kỷ luật","\uE7BA","discipline");
             AddLink("Tài sản","\uE7F8","assets");
+            AddLink("Tài liệu","\uE8B7","files");
         }
         if(number.Length>0){
             var contract=Ui.Text(expiry.Length>0?$"{number} · Hết hạn {expiry}":number,11,Ui.Muted);

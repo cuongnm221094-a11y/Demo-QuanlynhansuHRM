@@ -15,7 +15,7 @@ public partial class MainWindow {
     Border analytics=new();
     TextBlock listTitle=new(),resultCount=new(),emptyLabel=new(),breadcrumb=new();
     StackPanel emptyState=new();
-    Button addButton=new(),editButton=new(),importButton=new(),exportButton=new(),reportButton=new(),downloadButton=new(),convertButton=new();
+    Button addButton=new(),editButton=new(),importButton=new(),exportButton=new(),reportButton=new(),downloadButton=new(),convertButton=new(),offerButton=new(),d02Button=new();
     Button distributionButton=new();
     CheckBox contractColumns=new();
     bool showDistribution;
@@ -63,7 +63,7 @@ public partial class MainWindow {
         if(role=="viewer")Group("Nhân sự","dashboard","employees","organization");
         else Group("Nhân sự","dashboard","employees","organization","candidates");
         if(role=="viewer")Group("Nghiệp vụ","contracts","statuses");
-        else Group("Nghiệp vụ","contracts","statuses","leaves","discipline","salary","payroll","insurance","dependents","assets","training","reviews","files","approvals","tasks");
+        else Group("Nghiệp vụ","contracts","statuses","attendance","leaves","overtime","discipline","salary","advances","payroll","insurance","dependents","assets","training","reviews","files","approvals","tasks");
         if(role=="admin"){
             Group("Quản trị","users","audit");
             links.Children.Add(NavButton("rules","Quy tắc tính",async()=>await Guard(async()=>{var f=new EditWindow("rules",rules,[],rules){Owner=this};if(f.ShowDialog()==true){await Api("rules",System.Net.Http.HttpMethod.Put,f.Result);rules=(await Api("rules")).AsObject();}})));
@@ -94,6 +94,12 @@ public partial class MainWindow {
         toolbar=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(toolbar,Dock.Right);listHead.Children.Add(toolbar);
         editButton=Button("Mở chi tiết",async()=>await Guard(()=>Edit(Selected()??throw new Exception("Chọn một dòng để mở chi tiết."))));toolbar.Children.Add(editButton);
         convertButton=Button("✓  Tiếp nhận thành NV",async()=>await Guard(ConvertSelectedCandidate),true);toolbar.Children.Add(convertButton);
+        offerButton=Button("Thư mời Offer ▾",()=>{if(offerButton.ContextMenu!=null){offerButton.ContextMenu.PlacementTarget=offerButton;offerButton.ContextMenu.IsOpen=true;}});
+        var offerMenu=new ContextMenu();
+        var offerHtml=new MenuItem{Header="Xuất Thư mời nhận việc (HTML / In PDF)"};offerHtml.Click+=async(_,_)=>await Guard(()=>ExportOfferLetter(false));offerMenu.Items.Add(offerHtml);
+        var offerDocx=new MenuItem{Header="Xuất Thư mời nhận việc (.docx Word)"};offerDocx.Click+=async(_,_)=>await Guard(()=>ExportOfferLetter(true));offerMenu.Items.Add(offerDocx);
+        offerButton.ContextMenu=offerMenu;toolbar.Children.Add(offerButton);
+        d02Button=Button("↑  Xuất mẫu D02-LT",async()=>await Guard(ExportInsuranceD02));toolbar.Children.Add(d02Button);
         reportButton=Button("↑  Báo cáo tổng hợp",async()=>await Guard(ExportSummaryReport));toolbar.Children.Add(reportButton);
         importButton=Button("↓  Nhập Excel",async()=>await Guard(Import));toolbar.Children.Add(importButton);exportButton=Button("↑  Xuất Excel",async()=>await Guard(Export));toolbar.Children.Add(exportButton);downloadButton=Button("Tải tài liệu",async()=>await Guard(Download));toolbar.Children.Add(downloadButton);
         foreach(Button b in toolbar.Children){b.FontSize=12;b.Padding=new Thickness(12,7,12,7);}
@@ -133,14 +139,16 @@ public partial class MainWindow {
     Button NavButton(string key,string label,Action action){
         var glyph=key switch{
             "dashboard"=>"\uE80F","employees"=>"\uE716","candidates"=>"\uE8FA","contracts"=>"\uE8A5","statuses"=>"\uE8AB",
-            "leaves"=>"\uE787","discipline"=>"\uE7BA","salary"=>"\uE8D4","payroll"=>"\uE8EF","insurance"=>"\uE72E",
+            "attendance"=>"\uE823","leaves"=>"\uE787","overtime"=>"\uE916","discipline"=>"\uE7BA","salary"=>"\uE8D4",
+            "advances"=>"\uE8C7","payroll"=>"\uE8EF","insurance"=>"\uE72E",
             "dependents"=>"\uE902","assets"=>"\uE7F8","training"=>"\uE7BE","reviews"=>"\uE734",
             "files"=>"\uE8B7","approvals"=>"\uE73E","tasks"=>"\uE9D5","organization"=>"\uE902",
             "users"=>"\uE77B","audit"=>"\uE81C","rules"=>"\uE713","restore"=>"\uE777",_=>"\uE74E"
         };
         var title=key switch{
             "dashboard"=>"Tổng quan","employees"=>"Nhân viên","candidates"=>"Tuyển dụng","statuses"=>"Công tác",
-            "contracts"=>"Hợp đồng","leaves"=>"Nghỉ phép","discipline"=>"Khen thưởng / KL","salary"=>"Lương",
+            "contracts"=>"Hợp đồng","attendance"=>"Chấm công","leaves"=>"Nghỉ phép","overtime"=>"Tăng ca (OT)",
+            "discipline"=>"Khen thưởng / KL","salary"=>"Lương","advances"=>"Tạm ứng",
             "payroll"=>"Bảng lương","insurance"=>"Bảo hiểm XH","dependents"=>"Người thân","assets"=>"Tài sản",
             "training"=>"Đào tạo","reviews"=>"Đánh giá","approvals"=>"Phê duyệt","organization"=>"Tổ chức",_=>label
         };
@@ -159,7 +167,8 @@ public partial class MainWindow {
         UpdateNavigation();UpdateAnalyticsVisibility();addButton.Visibility=role=="viewer"||kind=="audit"?Visibility.Collapsed:Visibility.Visible;
         addButton.Content=kind switch{
             "employees" or "dashboard"=>"+  Thêm nhân viên","candidates"=>"+  Thêm ứng viên","contracts"=>"+  Lập hợp đồng",
-            "statuses"=>"+  Thay đổi công tác","leaves"=>"+  Đăng ký nghỉ phép","salary"=>"+  Điều chỉnh lương",
+            "statuses"=>"+  Thay đổi công tác","leaves"=>"+  Đăng ký nghỉ phép","overtime"=>"+  Đăng ký tăng ca",
+            "salary"=>"+  Điều chỉnh lương","advances"=>"+  Đề nghị tạm ứng",
             "discipline"=>"+  Khen thưởng / Kỷ luật","dependents"=>"+  Thêm người thân","insurance"=>"+  Ghi nhận BHXH",
             "assets"=>"+  Cấp phát tài sản","training"=>"+  Thêm đào tạo","reviews"=>"+  Lập đánh giá",
             "files"=>"+  Thêm tài liệu",_=>"+  Thêm tài khoản"
@@ -167,6 +176,8 @@ public partial class MainWindow {
         toolbar.Visibility=Visibility.Visible;
         editButton.Visibility=kind is "dashboard" or "employees"||IsEmployeeModule(kind)?Visibility.Collapsed:Visibility.Visible;
         convertButton.Visibility=kind=="candidates"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
+        offerButton.Visibility=kind=="candidates"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
+        d02Button.Visibility=kind=="insurance"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
         reportButton.Visibility=kind=="dashboard"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
         importButton.Visibility=kind=="employees"&&role!="viewer"?Visibility.Visible:Visibility.Collapsed;
         exportButton.Visibility=role!="viewer"?Visibility.Visible:Visibility.Collapsed;
