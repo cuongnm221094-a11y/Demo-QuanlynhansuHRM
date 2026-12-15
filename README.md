@@ -11,9 +11,19 @@
 
 ---
 
-## Tính năng & Giao diện (Phiên bản 6.0.0 — Giao diện mới chuẩn MISA AMIS HRM)
+## Có gì mới ở phiên bản 6.0.0
 
-Toàn bộ giao diện WPF được xây dựng lại theo phong cách **MISA AMIS HRM** (tông trắng sáng + xanh dương AMIS `#2563EB`, thanh điều hướng trên cùng theo phân hệ, menu trái nền trắng có biểu tượng màu theo phân hệ, 4 thẻ KPI nổi & biểu đồ đa màu, chuông thông báo, ngăn xem nhanh có thanh hoàn thiện hồ sơ và đồng bộ toàn bộ cửa sổ nghiệp vụ + biểu mẫu in), bám trực tiếp vào **Hồ sơ nhân sự (`employees`)** làm nguồn sự thật duy nhất (*Single Source of Truth*), đồng bộ 1-1 giữa chế độ **Ngoại tuyến (SQLite)** và **Trực tuyến (Google Sheets & Drive)**:
+- **Trung tâm Thông báo & Nhắc việc tương tác (`🔔 99+`)**: Bấm trực tiếp biểu tượng chuông ở góc trên bên phải từ bất kỳ màn hình nào để mở hộp danh sách nhắc việc (hiển thị tổng số chính xác, chip lọc theo loại việc, nút làm mới và bấm từng dòng để mở thẳng hồ sơ nhân sự / mục cần phê duyệt).
+- **Xuất Hồ sơ nhân sự cá nhân dạng PDF chuẩn A4**: Bấm nút **`Xuất PDF`** ngay trên *Hồ sơ 360°* hoặc khung *Xem nhanh* để tạo trực tiếp tệp `.pdf` chuẩn A4 trình bày đẹp mắt, logic (tên phần mềm & logo theo cài đặt động, thẻ định danh, 4 thẻ KPI, 4 khối thông tin 2 cột, các bảng quá trình liên kết tự phân trang & khung ký xác nhận 3 cột; tự động ẩn dữ liệu nhạy cảm với vai trò `viewer`).
+- **Trợ lý Chatbot AI đa nền tảng (`Ctrl + I`)**: Tích hợp 5 nguồn API — **Groq (Miễn phí · Siêu nhanh 1–2s)**, **Google Gemini (Miễn phí · `gemini-3.5-flash-lite` + chế độ `⚡ Trả lời nhanh`)**, **ChatGPT (OpenAI)**, **Claude (Anthropic)** và **Ollama cục bộ 0đ** — hiển thị chữ chạy trực tiếp (*SSE Streaming*), định dạng văn bản Markdown sắc nét, mã hóa API Key bằng Windows DPAPI và tự động ẩn toàn bộ CCCD, số tài khoản, MST, BHXH, SĐT & Email.
+- **Giao diện WPF hiện đại, thương hiệu động & biểu tượng ứng dụng mới**: Tùy biến tên phần mềm và logo doanh nghiệp trong **Cài đặt** để đồng bộ ngay trên toàn bộ giao diện, Trợ lý AI và file PDF xuất ra; đi kèm biểu tượng ứng dụng mới và bộ cài sạch không chứa sẵn tài khoản/dữ liệu cá nhân.
+- **Tinh gọn nghiệp vụ thực tế**: Loại bỏ các biểu mẫu kê khai cơ quan nhà nước không đẩy CSDL trực tiếp (BHXH D02-LT, quyết toán thuế TNCN năm 05/QTT, giảm trừ người phụ thuộc), giữ trọn vẹn luồng **Hồ sơ nhân sự gốc (`employees`) → Chấm công → Nghỉ phép / Tăng ca (OT) / Tạm ứng / Đánh giá KPI → Bảng lương tháng & Phân bổ Kế toán (TT200/TT133)**.
+
+---
+
+## Tính năng & Giao diện (Phiên bản 6.0.0)
+
+Toàn bộ giao diện WPF được xây dựng hiện đại (tông trắng sáng + xanh dương `#2563EB`, thanh điều hướng trên cùng theo phân hệ, menu trái nền trắng có biểu tượng màu, 4 thẻ KPI nổi & biểu đồ đa màu, chuông thông báo tương tác, ngăn xem nhanh có thanh hoàn thiện hồ sơ + nút xuất PDF và đồng bộ toàn bộ cửa sổ nghiệp vụ + biểu mẫu in), bám trực tiếp vào **Hồ sơ nhân sự (`employees`)** làm nguồn sự thật duy nhất (*Single Source of Truth*), đồng bộ 1-1 giữa chế độ **Ngoại tuyến (SQLite)** và **Trực tuyến (Google Sheets & Drive)**:
 
 - **Tổng quan điều hành & Cảnh báo thông minh (chuẩn AMIS HRM / FastHRM)**:
   - **KPI biến động, Hoàn thiện hồ sơ & Tổng chi phí nhân sự DN**: Hiển thị trực quan nhân sự *Đang làm*, *Thử việc*, *Tạm nghỉ*, *Tuyển mới / Nghỉ việc trong tháng & tỷ lệ biến động (%)*, *Độ hoàn thiện hồ sơ trung bình (%)*, *Quỹ lương hiện hành*, *Tổng chi phí nhân sự doanh nghiệp (gồm 21.5% BHXH DN)*, *Ứng viên*, *Tài sản đang giao*, *Nghỉ phép / Tăng ca (OT) / Tạm ứng chờ duyệt* (tự động ẩn toàn bộ dữ liệu nhạy cảm với vai trò `viewer`).
@@ -60,10 +70,9 @@ Toàn bộ giao diện WPF được xây dựng lại theo phong cách **MISA AM
 
 ### Cách A: Tải bản dựng sẵn (khuyên dùng — không cần cài công cụ lập trình)
 
-1. Mở tab **Actions** trên kho GitHub này → chọn **Build Windows EXE** → bấm **Run workflow** (hoặc tải tệp `.zip` đính kèm trong mục **Releases** nếu chủ kho đã phát hành).
-2. Khi lượt chạy hoàn tất, tải tệp **`Demo-QuanLyNhanSu-6.0.0-win-x64.zip`** trong mục **Artifacts**.
-3. Giải nén toàn bộ tệp `.zip` ra một thư mục trên máy Windows.
-4. Mở **`DemoQuanLyNhanSu.exe`** để chạy ngay, hoặc nhấp đúp **`Cai-Dat.cmd`** để cài vào máy và tự tạo lối tắt **Demo Quản lý nhân sự** trên Desktop & Start Menu.
+1. Mở mục **[Releases](https://github.com/cuongnm221094-a11y/Demo-QuanlynhansuHRM/releases/latest)** trên kho GitHub này và tải trực tiếp tệp **`Demo-QuanLyNhanSu-6.0.0-win-x64.zip`** *(hoặc vào tab **Actions → Build Windows EXE → Run workflow** để build bản mới nhất theo mã nguồn hiện hành)*.
+2. Giải nén toàn bộ tệp `.zip` ra một thư mục trên máy Windows.
+3. Mở **`DemoQuanLyNhanSu.exe`** để chạy ngay, hoặc nhấp đúp **`Cai-Dat.cmd`** để cài vào máy và tự tạo lối tắt **Demo Quản lý nhân sự** trên Desktop & Start Menu.
 
 ### Cách B: Tự build tệp `.exe` từ mã nguồn
 
@@ -123,7 +132,8 @@ Mỗi công ty/người dùng tự tạo kho Google riêng trong tài khoản Gm
   5. **AI cục bộ 100% miễn phí & bảo mật tuyệt đối**: Chọn **Tùy chỉnh** → bấm preset **Ollama cục bộ (0đ)** (`http://localhost:11434/v1`, không cần API key) hoặc **OpenRouter (Free)**.
 - **Xem báo cáo & Xuất báo cáo tổng hợp**: Tại màn hình **Tổng quan**, bấm **Báo cáo & Thống kê** để xem biểu đồ phân bổ phòng ban, cơ cấu thâm niên/hợp đồng, biến động nhân sự, độ hoàn thiện hồ sơ trung bình, quỹ lương và tổng chi phí nhân sự DN; bấm **↑ Báo cáo tổng hợp** để xuất file Excel **10 trang tính**.
 - **Nhập danh sách nhân viên từ Excel**: Vào **Nhân viên → ↓ Nhập Excel → Tải mẫu Excel**, điền danh sách rồi chọn tệp để xem trước và nhập. Các dòng hợp lệ sẽ được nhập ngay; dòng lỗi sẽ được gom vào tệp `Ho-so-can-sua-*.xlsx` để chỉnh sửa nhanh.
-- **Thực hiện nghiệp vụ & Xuất văn bản từ Hồ sơ 360°**: Mở hồ sơ một nhân viên (nhấp đúp hoặc nhấn `Enter`) → chọn các nút hành động (**Hợp đồng**, **Điều chuyển**, **Đơn nghỉ phép**, **Tăng ca (OT)**, **Tạm ứng lương**, **Điều chỉnh lương**, **Khen thưởng / KL**, **Nghỉ việc**), quản lý toàn bộ phân hệ vệ tinh ngay trên tab hồ sơ, hoặc bấm **Văn bản ▾** / **Xuất văn bản ▾** để xuất Sơ yếu lý lịch, Giấy xác nhận công tác, Hợp đồng và Quyết định (`.html`/PDF hoặc `.docx`).
+- **Xem & xử lý nhanh trên Trung tâm Thông báo (`🔔 99+`)**: Bấm biểu tượng chuông ở góc trên bên phải từ bất kỳ màn hình nào để mở hộp *Thông báo & Nhắc việc*, lọc nhanh theo loại việc (hợp đồng sắp hết hạn, CCCD sắp hết hạn, đơn chờ duyệt, tài sản chưa thu hồi…) và bấm trực tiếp từng dòng để mở ngay hồ sơ nhân sự hoặc mục phê duyệt liên quan.
+- **Thực hiện nghiệp vụ, Xuất PDF hồ sơ cá nhân & Trộn văn bản từ Hồ sơ 360°**: Mở hồ sơ một nhân viên (nhấp đúp hoặc nhấn `Enter`) → bấm nút **`Xuất PDF`** trên thanh tiêu đề (hoặc ngay trên ngăn **Xem nhanh** ở danh sách nhân sự) để tạo trực tiếp tệp **Hồ sơ nhân sự cá nhân (.pdf chuẩn A4)** mang tên phần mềm & logo doanh nghiệp; thực hiện nhanh các nghiệp vụ (**Hợp đồng**, **Điều chuyển**, **Đơn nghỉ phép**, **Tăng ca (OT)**, **Tạm ứng lương**, **Điều chỉnh lương**, **Khen thưởng / KL**, **Nghỉ việc**), hoặc bấm **Văn bản ▾** để xuất Giấy xác nhận công tác, Hợp đồng và Quyết định (`.html`/PDF hoặc `.docx`).
 - **Chấm công → Tính lương tháng → Phân bổ chi phí Kế toán**:
   1. Vào **Nghiệp vụ → Chấm công**, chọn kỳ (`yyyy-MM`), bấm **Tổng hợp công tự động** (kéo từ Nghỉ phép & Tăng ca đã duyệt) hoặc nhập từ file Excel chấm công mở rộng → kiểm tra/sửa → **Chốt công tháng** → bấm **Chuyển sang Bảng lương**.
   2. Trong **Bảng lương**, chọn kỳ lương và biểu thuế tháng (`2026` hoặc `2020`), bấm **Tính lương tự động** → kiểm tra OT miễn thuế, KPI%, khấu trừ BHXH & thuế TNCN tạm tính, tạm ứng khấu trừ → **Chốt bảng lương** → xuất Excel bảng lương, file chuyển khoản ngân hàng (UNC), in Phiếu lương cá nhân hoặc **In toàn bộ phiếu lương (A4)**.
@@ -165,7 +175,7 @@ Nếu máy của bạn đã từng cài đặt trước đó và còn lưu tài 
 ### Cấu trúc mã nguồn
 
 - `DemoQuanLyNhanSu.slnx` — Solution tổng hợp toàn bộ các dự án và bộ test.
-- `Client/` — Ứng dụng giao diện Windows WPF (.NET 10), nhập/xuất Excel & trộn mẫu Word `.docx` (OpenXML thuần), xuất văn bản/Offer Letter/phiếu lương đơn & hàng loạt HTML/PDF, chấm công tháng (`AttendanceWindow.cs`), bảng lương 2 tab — hạch toán chi phí kế toán (`PayrollWindow.cs`), Trợ lý Chatbot AI đa nền tảng (`AiAssistantService.cs`, `AiSettingsStore.cs`, `AiChatWindow.cs`), sơ đồ tổ chức, đồng bộ Google OAuth/Apps Script và host ngoại tuyến nhúng.
+- `Client/` — Ứng dụng giao diện Windows WPF (.NET 10), nhập/xuất Excel & trộn mẫu Word `.docx` (OpenXML thuần), xuất Hồ sơ nhân sự cá nhân PDF chuẩn A4 bằng QuestPDF (`EmployeeProfilePdf.cs`), Trung tâm Thông báo tương tác (`MainWindow.Workspace.cs`), xuất văn bản/Offer Letter/phiếu lương đơn & hàng loạt HTML/PDF, chấm công tháng (`AttendanceWindow.cs`), bảng lương 2 tab — hạch toán chi phí kế toán (`PayrollWindow.cs`), Trợ lý Chatbot AI đa nền tảng (`AiAssistantService.cs`, `AiSettingsStore.cs`, `AiChatWindow.cs`), sơ đồ tổ chức, đồng bộ Google OAuth/Apps Script và host ngoại tuyến nhúng.
 - `Server/` — Dịch vụ ASP.NET Core (.NET 10) chứa toàn bộ nghiệp vụ nhân sự (`Domain.cs`, `HrWorkspace.cs`, `HrOperations.cs`, `HrApprovals.cs`, `HrExtensions.cs`, `HrService.cs`) và lớp lưu trữ SQLite (WAL) / PostgreSQL.
 - `Google/` — Các mô-đun Google Apps Script (`Forge.gs`, `Store.gs`, `Domain.gs`, `Workspace.gs`, `Operations.gs`, `Approvals.gs`, `Code.gs`, `Setup.gs`). Khi build, `Build-Windows.ps1` tự gộp thành một tệp `Google/DemoQuanLyNhanSuGoogle.gs`.
 - `tests/` — Các bộ kiểm tra tự động (chạy trên CI ở `.github/workflows/ci.yml`):
