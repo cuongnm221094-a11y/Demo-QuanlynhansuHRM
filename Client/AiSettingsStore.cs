@@ -16,6 +16,7 @@ public sealed class AiSettingsStore
 
     public AiProvider ActiveProvider { get; set; } = AiProvider.Gemini;
     public bool IncludeHrmContext { get; set; } = true;
+    public bool FastMode { get; set; } = true;
     public Dictionary<AiProvider, string> Models { get; } = new();
     public Dictionary<AiProvider, string> ApiKeys { get; } = new();
     public Dictionary<AiProvider, string> BaseUrls { get; } = new();
@@ -31,6 +32,7 @@ public sealed class AiSettingsStore
     {
         ActiveProvider = AiProvider.Gemini;
         IncludeHrmContext = true;
+        FastMode = true;
         Models.Clear();
         ApiKeys.Clear();
         BaseUrls.Clear();
@@ -49,7 +51,7 @@ public sealed class AiSettingsStore
         var model = Models.TryGetValue(p, out var m) && !string.IsNullOrWhiteSpace(m) ? m.Trim() : info.DefaultModel;
         var key = ApiKeys.TryGetValue(p, out var k) ? k.Trim() : "";
         var baseUrl = BaseUrls.TryGetValue(p, out var u) && !string.IsNullOrWhiteSpace(u) ? u.Trim() : info.DefaultBaseUrl;
-        return new AiProviderConfig(p, model, key, baseUrl, IncludeHrmContext);
+        return new AiProviderConfig(p, model, key, baseUrl, IncludeHrmContext, FastMode);
     }
 
     public bool HasReadyProvider(AiProvider? provider = null)
@@ -64,10 +66,11 @@ public sealed class AiSettingsStore
         return !string.IsNullOrWhiteSpace(cfg.ApiKey);
     }
 
-    public void UpdateProvider(AiProvider provider, string model, string? newApiKey, string baseUrl, bool includeHrmContext)
+    public void UpdateProvider(AiProvider provider, string model, string? newApiKey, string baseUrl, bool includeHrmContext, bool fastMode = true)
     {
         ActiveProvider = provider;
         IncludeHrmContext = includeHrmContext;
+        FastMode = fastMode;
         var info = AiAssistantService.GetInfo(provider);
         Models[provider] = string.IsNullOrWhiteSpace(model) ? info.DefaultModel : model.Trim();
         BaseUrls[provider] = string.IsNullOrWhiteSpace(baseUrl) ? info.DefaultBaseUrl : baseUrl.Trim();
@@ -101,6 +104,8 @@ public sealed class AiSettingsStore
                 ActiveProvider = savedProvider;
             if (root["includeHrmContext"] is JsonValue ctxVal && ctxVal.TryGetValue<bool>(out var include))
                 IncludeHrmContext = include;
+            if (root["fastMode"] is JsonValue fastVal && fastVal.TryGetValue<bool>(out var fast))
+                FastMode = fast;
 
             if (root["providers"] is JsonObject providers)
             {
@@ -140,6 +145,7 @@ public sealed class AiSettingsStore
         {
             ["activeProvider"] = ActiveProvider.ToString(),
             ["includeHrmContext"] = IncludeHrmContext,
+            ["fastMode"] = FastMode,
             ["providers"] = providersObj
         };
         ClientPreferences.WriteFile(filePath, Encoding.UTF8.GetBytes(root.ToJsonString(new JsonSerializerOptions { WriteIndented = true })));

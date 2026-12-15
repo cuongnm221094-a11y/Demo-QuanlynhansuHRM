@@ -57,6 +57,7 @@ public partial class MainWindow {
         Icon=resolvedIcon;
         shellBrand.Child=BrandLine(preferences,28,14,Ui.Ink);
         if(kind.Length>0)breadcrumb.Text=preferences.AppName+"  /  "+(kind=="dashboard"?"Tổng quan điều hành":Schema.Names.GetValueOrDefault(kind,kind));
+        aiWindow?.UpdateAppName(preferences.AppName);
     }
 
     static DockPanel BrandLine(ClientPreferences value,double logoSize,double fontSize,string color){

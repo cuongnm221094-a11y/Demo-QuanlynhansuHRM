@@ -1,28 +1,30 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
 namespace BaoLai.Client;
 
 /// <summary>
-/// Integrated AI HRM Assistant window supporting Google Gemini (Free Tier), OpenAI (ChatGPT),
-/// Anthropic (Claude), and custom OpenAI-compatible servers (Ollama / Groq / OpenRouter).
+/// Integrated AI HRM Assistant window with real-time SSE streaming, rich Markdown formatting,
+/// Gemini Fast Mode, Groq ultra-fast free tier, OpenAI, Claude, and Ollama local support.
 /// </summary>
 public sealed class AiChatWindow : Window
 {
     readonly string role;
     readonly string username;
-    readonly string appName;
     readonly AiSettingsStore store;
     readonly AiAssistantService ai;
     readonly bool ownsAi;
     readonly List<AiChatMessage> history = [];
 
+    string appName;
     JsonObject? dashboard;
     IReadOnlyList<JsonObject> employees;
     string currentPage;
@@ -31,6 +33,7 @@ public sealed class AiChatWindow : Window
     bool settingsVisible;
 
     // Header controls
+    TextBlock subtitleText = new();
     Border statusPill = new();
     TextBlock statusPillText = new();
     CheckBox contextToggle = new();
@@ -39,7 +42,6 @@ public sealed class AiChatWindow : Window
     // Chat controls
     ScrollViewer chatScroll = new();
     StackPanel messagesPanel = new();
-    Border? typingIndicator;
     TextBox inputBox = new();
     Button sendBtn = new();
     Button stopBtn = new();
@@ -53,6 +55,7 @@ public sealed class AiChatWindow : Window
     StackPanel customPresetRow = new();
     ComboBox modelCombo = new();
     Button refreshModelsBtn = new();
+    CheckBox fastModeCheck = new();
     PasswordBox apiKeyBox = new();
     TextBlock apiKeyStatus = new();
     TextBox baseUrlBox = new();
@@ -71,7 +74,7 @@ public sealed class AiChatWindow : Window
     {
         this.role = role;
         this.username = username;
-        this.appName = string.IsNullOrWhiteSpace(appName) ? Ui.AppName : appName;
+        this.appName = string.IsNullOrWhiteSpace(appName) ? Ui.AppName : appName.Trim();
         this.dashboard = dashboard;
         this.employees = employees ?? [];
         this.currentPage = currentPage;
@@ -101,6 +104,16 @@ public sealed class AiChatWindow : Window
         dashboard = latestDashboard ?? dashboard;
         employees = latestEmployees ?? employees;
         currentPage = page;
+    }
+
+    public void UpdateAppName(string newAppName)
+    {
+        var resolved = string.IsNullOrWhiteSpace(newAppName) ? Ui.AppName : newAppName.Trim();
+        appName = resolved;
+        Title = $"Trợ lý AI — {appName}";
+        Icon = Ui.AppIcon;
+        subtitleText.Text = $"Gemini (Miễn phí) · Groq (Siêu nhanh 1–2s) · ChatGPT · Claude · Ollama · {appName}";
+        if (history.Count == 0) RenderWelcomeIfEmpty();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -144,7 +157,7 @@ public sealed class AiChatWindow : Window
             Margin = new Thickness(0, 0, 12, 0),
             FontSize = 12,
             Foreground = Ui.Brush("#334155"),
-            ToolTip = "Tự động tuân thủ phân quyền tài khoản và ẩn toàn bộ CCCD, số tài khoản ngân hàng, MST, số BHXH, SĐT, Email."
+            ToolTip = "Tự động tuân thủ phân quyền tài khoản và ẩn toàn bộ CCCD, số tài khoản ngân hàng, MST, số BHXH, SĐT, Email. Bỏ tích khi chỉ soạn mẫu văn bản để phản hồi nhanh hơn nữa."
         };
         contextToggle.Click += (_, _) =>
         {
@@ -200,15 +213,15 @@ public sealed class AiChatWindow : Window
         titleLine.Children.Add(statusPill);
         titleStack.Children.Add(titleLine);
 
-        var sub = Ui.Text($"Hỗ trợ Gemini (Miễn phí) · ChatGPT · Claude · Ollama cục bộ · {appName}", 11.5, Ui.Muted);
-        sub.Margin = new Thickness(0, 2, 0, 0);
-        titleStack.Children.Add(sub);
+        subtitleText = Ui.Text($"Gemini (Miễn phí) · Groq (Siêu nhanh 1–2s) · ChatGPT · Claude · Ollama · {appName}", 11.5, Ui.Muted);
+        subtitleText.Margin = new Thickness(0, 2, 0, 0);
+        titleStack.Children.Add(subtitleText);
         titleRow.Children.Add(titleStack);
 
         // 2. Main Body: Chat Pane (Left) + Collapsible Settings Drawer (Right)
         var body = new Grid();
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        drawerColumn = new ColumnDefinition { Width = new GridLength(350) };
+        drawerColumn = new ColumnDefinition { Width = new GridLength(360) };
         body.ColumnDefinitions.Add(drawerColumn);
         root.Children.Add(body);
 
@@ -276,7 +289,7 @@ public sealed class AiChatWindow : Window
         };
         inputDock.Children.Add(inputBox);
 
-        var composerHint = Ui.Text("Enter để gửi · Shift+Enter xuống dòng · Dữ liệu CCCD, số tài khoản, MST, BHXH, SĐT & Email không bao giờ được gửi cho AI.", 11, Ui.Muted);
+        var composerHint = Ui.Text("Enter để gửi · Shift+Enter xuống dòng · Chữ chạy trực tiếp (Streaming) · Tự động ẩn CCCD, STK, MST, BHXH, SĐT & Email.", 11, Ui.Muted);
         composerHint.Margin = new Thickness(2, 6, 0, 0);
         composerHint.TextWrapping = TextWrapping.Wrap;
         composerStack.Children.Add(composerHint);
@@ -331,12 +344,11 @@ public sealed class AiChatWindow : Window
         providerCombo.SelectionChanged += (_, _) =>
         {
             if (loadingProviderUi) return;
-            var selected = SelectedProvider();
-            LoadProviderIntoForm(selected);
+            LoadProviderIntoForm(SelectedProvider());
         };
         panel.Children.Add(providerCombo);
 
-        // Provider pricing/free note box
+        // Provider pricing/speed note box
         var noteCard = new Border
         {
             Background = Ui.Brush("#EFF6FF"),
@@ -366,9 +378,9 @@ public sealed class AiChatWindow : Window
         noteStack.Children.Add(portalBtn);
         panel.Children.Add(noteCard);
 
-        // Quick presets for Custom provider (Ollama / Groq / OpenRouter)
+        // Quick presets for Custom provider (Ollama / OpenRouter)
         customPresetRow = new StackPanel { Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed };
-        customPresetRow.Children.Add(FieldLabel("Cài nhanh endpoint miễn phí"));
+        customPresetRow.Children.Add(FieldLabel("Cài nhanh endpoint chuẩn OpenAI"));
         var presetWrap = new WrapPanel();
         void AddPreset(string label, string url, string model)
         {
@@ -385,15 +397,14 @@ public sealed class AiChatWindow : Window
             b.Margin = new Thickness(0, 0, 6, 6);
             presetWrap.Children.Add(b);
         }
-        AddPreset("Ollama cục bộ", "http://localhost:11434/v1", "qwen2.5:7b");
-        AddPreset("Groq (Free)", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile");
+        AddPreset("Ollama cục bộ (0đ)", "http://localhost:11434/v1", "qwen2.5:7b");
         AddPreset("OpenRouter (Free)", "https://openrouter.ai/api/v1", "google/gemini-2.0-flash-exp:free");
         customPresetRow.Children.Add(presetWrap);
         panel.Children.Add(customPresetRow);
 
         // Model selector + Refresh list
         panel.Children.Add(FieldLabel("Model AI (chọn hoặc gõ mã model)"));
-        var modelDock = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var modelDock = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         refreshModelsBtn = MakeButton("↻ Tải DS", async () => await RefreshModelsFromApi());
         refreshModelsBtn.Padding = new Thickness(9, 4, 9, 4);
         refreshModelsBtn.MinHeight = 34;
@@ -406,6 +417,18 @@ public sealed class AiChatWindow : Window
         AutomationProperties.SetName(modelCombo, "Model AI");
         modelDock.Children.Add(modelCombo);
         panel.Children.Add(modelDock);
+
+        // Fast mode toggle (reduces Gemini thinking delay from 60s -> ~2-4s)
+        fastModeCheck = new CheckBox
+        {
+            Content = "⚡ Trả lời nhanh (giảm thời gian suy nghĩ Gemini)",
+            IsChecked = store.FastMode,
+            FontSize = 12,
+            Foreground = Ui.Brush("#047857"),
+            Margin = new Thickness(0, 0, 0, 10),
+            ToolTip = "Đặt mức suy luận minimal/low cho Gemini để tránh chờ 45–60 giây suy nghĩ ngầm trước khi xuất chữ."
+        };
+        panel.Children.Add(fastModeCheck);
 
         // API Key input
         panel.Children.Add(FieldLabel("API Key (để trống nếu giữ nguyên key đã lưu)"));
@@ -491,6 +514,8 @@ public sealed class AiChatWindow : Window
             pricingNoteText.Text = info.PricingNote;
             portalBtn.Content = info.PortalLabel + " ↗";
             customPresetRow.Visibility = provider == AiProvider.Custom ? Visibility.Visible : Visibility.Collapsed;
+            fastModeCheck.Visibility = provider == AiProvider.Gemini ? Visibility.Visible : Visibility.Collapsed;
+            fastModeCheck.IsChecked = store.FastMode;
 
             modelCombo.Items.Clear();
             foreach (var preset in info.PresetModels)
@@ -510,7 +535,7 @@ public sealed class AiChatWindow : Window
             }
             else if (!info.RequiresApiKey)
             {
-                apiKeyStatus.Text = "Không bắt buộc với Ollama cục bộ (nhập API Key nếu dùng Groq / OpenRouter).";
+                apiKeyStatus.Text = "Không bắt buộc với Ollama cục bộ (nhập API Key nếu dùng OpenRouter).";
                 apiKeyStatus.Foreground = Ui.Brush("#0284C7");
             }
             else
@@ -526,7 +551,7 @@ public sealed class AiChatWindow : Window
     void ApplyDrawerVisibility()
     {
         settingsDrawer.Visibility = settingsVisible ? Visibility.Visible : Visibility.Collapsed;
-        drawerColumn.Width = settingsVisible ? new GridLength(355) : new GridLength(0);
+        drawerColumn.Width = settingsVisible ? new GridLength(360) : new GridLength(0);
         settingsToggleBtn.Background = Ui.Brush(settingsVisible ? "#EBF3FF" : "#FFFFFF");
         settingsToggleBtn.BorderBrush = Ui.Brush(settingsVisible ? "#93C5FD" : "#CBD5E1");
         settingsToggleBtn.Foreground = Ui.Brush(settingsVisible ? Ui.Accent : Ui.Ink);
@@ -537,9 +562,10 @@ public sealed class AiChatWindow : Window
         var cfg = store.GetConfig();
         var info = AiAssistantService.GetInfo(cfg.Provider);
         var ready = store.HasReadyProvider(cfg.Provider);
+        var fastTag = cfg.Provider == AiProvider.Gemini && cfg.FastMode ? " · ⚡Nhanh" : "";
         if (ready)
         {
-            statusPillText.Text = $"● {info.ShortName} · {cfg.Model}";
+            statusPillText.Text = $"● {info.ShortName} · {cfg.Model}{fastTag}";
             statusPillText.Foreground = Ui.Brush("#047857");
             statusPill.Background = Ui.Brush("#ECFDF5");
             statusPill.BorderBrush = Ui.Brush("#A7F3D0");
@@ -565,15 +591,16 @@ public sealed class AiChatWindow : Window
         var existingKey = store.GetConfig(provider).ApiKey;
         var effectiveKey = typedKey.Length > 0 ? typedKey : existingKey;
         var includeContext = contextToggle.IsChecked == true;
+        var fastMode = fastModeCheck.IsChecked != false;
 
         AiAssistantService.NormalizeBaseUrl(provider, baseUrl);
         if (persist)
         {
-            store.UpdateProvider(provider, model, typedKey.Length > 0 ? typedKey : null, baseUrl, includeContext);
+            store.UpdateProvider(provider, model, typedKey.Length > 0 ? typedKey : null, baseUrl, includeContext, fastMode);
             LoadProviderIntoForm(provider);
             UpdateStatusPill();
         }
-        return new AiProviderConfig(provider, model, effectiveKey, baseUrl, includeContext);
+        return new AiProviderConfig(provider, model, effectiveKey, baseUrl, includeContext, fastMode);
     }
 
     void SaveSettingsFromForm(bool collapseIfReady)
@@ -708,7 +735,7 @@ public sealed class AiChatWindow : Window
                 Padding = new Thickness(12, 9, 12, 9),
                 Margin = new Thickness(0, 12, 0, 0)
             };
-            var tipText = Ui.Text("Chưa có API Key: hãy dán khóa Google Gemini (miễn phí tại aistudio.google.com), OpenAI, Claude hoặc chọn Ollama cục bộ ở khung Cấu hình API bên phải để bắt đầu.", 12, "#92400E");
+            var tipText = Ui.Text("Gợi ý miễn phí & nhanh: chọn Google Gemini (gemini-3.5-flash-lite) hoặc Groq (miễn phí, phản hồi 1–2 giây tại console.groq.com) ở khung Cấu hình API bên phải, hoặc dùng Ollama chạy cục bộ trên máy.", 12, "#92400E");
             tipText.TextWrapping = TextWrapping.Wrap;
             tip.Child = tipText;
             heroStack.Children.Add(tip);
@@ -821,7 +848,11 @@ public sealed class AiChatWindow : Window
         var userMsg = new AiChatMessage("user", promptText.Trim(), DateTime.Now);
         history.Add(userMsg);
         AppendUserBubble(userMsg);
-        ShowTypingIndicator(cfg);
+
+        var liveBubble = CreateStreamingAssistantBubble(cfg);
+        var streamBuffer = new StringBuilder();
+        var sw = Stopwatch.StartNew();
+        long lastUiTick = 0;
 
         activeRequest = new CancellationTokenSource();
         sendBtn.IsEnabled = false;
@@ -838,20 +869,50 @@ public sealed class AiChatWindow : Window
                 employees,
                 currentPage);
 
-            var reply = await ai.SendChatAsync(cfg, systemPrompt, history, activeRequest.Token);
-            RemoveTypingIndicator();
+            var reply = await ai.SendChatStreamAsync(
+                cfg,
+                systemPrompt,
+                history,
+                delta =>
+                {
+                    streamBuffer.Append(delta);
+                    var nowMs = sw.ElapsedMilliseconds;
+                    if (nowMs - lastUiTick >= 55 || streamBuffer.Length <= delta.Length)
+                    {
+                        lastUiTick = nowMs;
+                        var snapshot = streamBuffer.ToString();
+                        var sec = sw.Elapsed.TotalSeconds;
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            liveBubble.UpdateStreaming(snapshot, sec);
+                            chatScroll.ScrollToEnd();
+                        });
+                    }
+                },
+                activeRequest.Token);
+
             var botMsg = new AiChatMessage("assistant", reply.Text, DateTime.Now);
             history.Add(botMsg);
-            AppendAssistantBubble(botMsg, reply);
+            liveBubble.Complete(botMsg, reply);
         }
         catch (OperationCanceledException)
         {
-            RemoveTypingIndicator();
-            AppendErrorBubble("Đã dừng yêu cầu theo lệnh của bạn.");
+            var partial = streamBuffer.ToString().Trim();
+            if (partial.Length > 0)
+            {
+                var botMsg = new AiChatMessage("assistant", partial + "\n\n*(Đã dừng giữa chừng)*", DateTime.Now);
+                history.Add(botMsg);
+                liveBubble.Complete(botMsg, new AiReply(botMsg.Content, cfg.Model, cfg.Provider, sw.Elapsed));
+            }
+            else
+            {
+                messagesPanel.Children.Remove(liveBubble.Container);
+                AppendErrorBubble("Đã dừng yêu cầu theo lệnh của bạn.");
+            }
         }
         catch (Exception ex)
         {
-            RemoveTypingIndicator();
+            messagesPanel.Children.Remove(liveBubble.Container);
             AppendErrorBubble(ex.Message);
         }
         finally
@@ -900,67 +961,308 @@ public sealed class AiChatWindow : Window
         chatScroll.ScrollToEnd();
     }
 
-    void AppendAssistantBubble(AiChatMessage msg, AiReply reply)
+    sealed class LiveAssistantBubble(Grid container, TextBlock metaLabel, RichTextBox richBox, Button copyBtn, string providerShort, string model)
     {
-        var outer = new Grid { Margin = new Thickness(0, 0, 44, 12) };
+        public Grid Container { get; } = container;
+        string finalMarkdown = "";
+
+        public void UpdateStreaming(string partialMarkdown, double elapsedSeconds)
+        {
+            finalMarkdown = partialMarkdown;
+            metaLabel.Text = $"{providerShort} · {model} · Đang trả lời… {elapsedSeconds:0.0}s";
+            richBox.Document = BuildMarkdownDocument(partialMarkdown);
+        }
+
+        public void Complete(AiChatMessage msg, AiReply reply)
+        {
+            finalMarkdown = msg.Content;
+            metaLabel.Text = $"{AiAssistantService.GetInfo(reply.Provider).ShortName} · {reply.Model} · {reply.Elapsed.TotalSeconds:0.0}s · {msg.Timestamp:HH:mm}";
+            richBox.Document = BuildMarkdownDocument(msg.Content);
+            copyBtn.Visibility = Visibility.Visible;
+        }
+
+        public string CopyText => AiAssistantService.StripMarkdownForCopy(finalMarkdown);
+    }
+
+    LiveAssistantBubble CreateStreamingAssistantBubble(AiProviderConfig cfg)
+    {
+        var info = AiAssistantService.GetInfo(cfg.Provider);
+        var outer = new Grid { Margin = new Thickness(0, 0, 40, 12) };
         var card = new Border
         {
             Background = Brushes.White,
             BorderBrush = Ui.Brush("#E2E8F0"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14, 14, 14, 3),
-            Padding = new Thickness(14, 11, 14, 11),
-            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(15, 11, 15, 12),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Effect = Ui.SoftShadow(10, 2, 0.04)
         };
         var stack = new StackPanel();
 
         var topMeta = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-        var copyBtn = MakeButton("Sao chép", () => { });
-        copyBtn.Padding = new Thickness(8, 2, 8, 2);
-        copyBtn.MinHeight = 24;
-        copyBtn.FontSize = 11;
-        copyBtn.Margin = new Thickness(10, 0, 0, 0);
+        var copyBtn = new Button
+        {
+            Content = "Sao chép",
+            Padding = new Thickness(8, 2, 8, 2),
+            MinHeight = 24,
+            FontSize = 11,
+            Margin = new Thickness(10, 0, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
+        DockPanel.SetDock(copyBtn, Dock.Right);
+        topMeta.Children.Add(copyBtn);
+
+        var metaLabel = Ui.Text($"{info.ShortName} · {cfg.Model} · Đang kết nối…", 11, Ui.Accent, true);
+        metaLabel.VerticalAlignment = VerticalAlignment.Center;
+        topMeta.Children.Add(metaLabel);
+        stack.Children.Add(topMeta);
+
+        var richBox = new RichTextBox
+        {
+            IsReadOnly = true,
+            IsReadOnlyCaretVisible = false,
+            IsDocumentEnabled = true,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            Foreground = Ui.Brush(Ui.Ink),
+            FontSize = 13,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Document = BuildWaitingDocument()
+        };
+        // Forward mouse wheel scrolling to parent ScrollViewer so chat always scrolls smoothly
+        richBox.PreviewMouseWheel += (_, e) =>
+        {
+            e.Handled = true;
+            var forwarded = new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+            {
+                RoutedEvent = UIElement.MouseWheelEvent,
+                Source = richBox
+            };
+            chatScroll.RaiseEvent(forwarded);
+        };
+        stack.Children.Add(richBox);
+
+        card.Child = stack;
+        outer.Children.Add(card);
+        messagesPanel.Children.Add(outer);
+        chatScroll.ScrollToEnd();
+
+        var live = new LiveAssistantBubble(outer, metaLabel, richBox, copyBtn, info.ShortName, cfg.Model);
         copyBtn.Click += async (_, _) =>
         {
             try
             {
-                Clipboard.SetText(msg.Content);
+                Clipboard.SetText(live.CopyText);
                 copyBtn.Content = "✓ Đã sao chép";
                 await Task.Delay(1500);
                 copyBtn.Content = "Sao chép";
             }
             catch { }
         };
-        DockPanel.SetDock(copyBtn, Dock.Right);
-        topMeta.Children.Add(copyBtn);
+        return live;
+    }
 
-        var metaLabel = Ui.Text(
-            $"{AiAssistantService.GetInfo(reply.Provider).ShortName} · {reply.Model} · {reply.Elapsed.TotalSeconds:0.0}s · {msg.Timestamp:HH:mm}",
-            11, Ui.Accent, true);
-        metaLabel.VerticalAlignment = VerticalAlignment.Center;
-        topMeta.Children.Add(metaLabel);
-        stack.Children.Add(topMeta);
+    static FlowDocument BuildWaitingDocument()
+    {
+        var doc = new FlowDocument { PagePadding = new Thickness(0), FontFamily = new FontFamily("Segoe UI"), FontSize = 13 };
+        var p = new Paragraph { Margin = new Thickness(0) };
+        p.Inlines.Add(new Run("Đang chờ phản hồi đầu tiên…") { Foreground = Ui.Brush(Ui.Muted), FontStyle = FontStyles.Italic });
+        doc.Blocks.Add(p);
+        return doc;
+    }
 
-        var bodyBox = new TextBox
+    static FlowDocument BuildMarkdownDocument(string markdown)
+    {
+        var doc = new FlowDocument
         {
-            Text = msg.Content,
-            IsReadOnly = true,
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            Foreground = Ui.Brush(Ui.Ink),
+            PagePadding = new Thickness(0),
+            FontFamily = new FontFamily("Segoe UI"),
             FontSize = 13,
-            TextWrapping = TextWrapping.Wrap,
-            Padding = new Thickness(0),
-            Margin = new Thickness(0),
-            MinHeight = 0
+            LineHeight = 20,
+            Foreground = Ui.Brush(Ui.Ink)
         };
-        stack.Children.Add(bodyBox);
 
-        card.Child = stack;
-        outer.Children.Add(card);
-        messagesPanel.Children.Add(outer);
-        chatScroll.ScrollToEnd();
+        var lines = (markdown ?? "").Replace("\r\n", "\n").Split('\n');
+        var inCodeBlock = false;
+        var codeBuf = new StringBuilder();
+
+        void FlushCodeBlock()
+        {
+            if (codeBuf.Length == 0) return;
+            var codePara = new Paragraph(new Run(codeBuf.ToString().TrimEnd()))
+            {
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 12,
+                Background = Ui.Brush("#F1F5F9"),
+                Foreground = Ui.Brush("#0F172A"),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 4, 0, 8)
+            };
+            doc.Blocks.Add(codePara);
+            codeBuf.Clear();
+        }
+
+        foreach (var raw in lines)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            {
+                if (inCodeBlock) FlushCodeBlock();
+                inCodeBlock = !inCodeBlock;
+                continue;
+            }
+            if (inCodeBlock)
+            {
+                codeBuf.AppendLine(raw);
+                continue;
+            }
+            if (trimmed.Length == 0) continue;
+
+            if (trimmed is "---" or "***" or "___")
+            {
+                doc.Blocks.Add(new BlockUIContainer(new Border
+                {
+                    Height = 1,
+                    Background = Ui.Brush("#E2E8F0"),
+                    Margin = new Thickness(0, 6, 0, 6)
+                })
+                { Margin = new Thickness(0) });
+                continue;
+            }
+
+            // Headings (#, ##, ###)
+            var hashes = 0;
+            while (hashes < trimmed.Length && trimmed[hashes] == '#') hashes++;
+            if (hashes is >= 1 and <= 4 && hashes < trimmed.Length && trimmed[hashes] == ' ')
+            {
+                var headingText = trimmed[(hashes + 1)..].Trim();
+                var p = new Paragraph
+                {
+                    FontSize = hashes == 1 ? 15.5 : hashes == 2 ? 14.5 : 13.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Ui.Brush(hashes <= 2 ? "#1E3A8A" : "#0F172A"),
+                    Margin = new Thickness(0, doc.Blocks.Count == 0 ? 0 : 10, 0, 4)
+                };
+                AppendFormattedInlines(p.Inlines, headingText);
+                doc.Blocks.Add(p);
+                continue;
+            }
+
+            // Bullet items (- or *)
+            if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal) || trimmed.StartsWith("• ", StringComparison.Ordinal))
+            {
+                var indent = Math.Min(36, (raw.Length - raw.TrimStart().Length) * 6);
+                var p = new Paragraph { Margin = new Thickness(12 + indent, 0, 0, 4) };
+                p.Inlines.Add(new Run("• ") { Foreground = Ui.Brush(Ui.Accent), FontWeight = FontWeights.Bold });
+                AppendFormattedInlines(p.Inlines, trimmed[2..].Trim());
+                doc.Blocks.Add(p);
+                continue;
+            }
+
+            // Numbered items (1. 2. ...)
+            var dotIdx = trimmed.IndexOf(". ", StringComparison.Ordinal);
+            if (dotIdx is >= 1 and <= 3 && trimmed[..dotIdx].All(char.IsDigit))
+            {
+                var p = new Paragraph { Margin = new Thickness(10, 0, 0, 4) };
+                p.Inlines.Add(new Run(trimmed[..(dotIdx + 2)]) { Foreground = Ui.Brush(Ui.Accent), FontWeight = FontWeights.SemiBold });
+                AppendFormattedInlines(p.Inlines, trimmed[(dotIdx + 2)..].Trim());
+                doc.Blocks.Add(p);
+                continue;
+            }
+
+            // Markdown table separator line (|---|---|) -> skip cleanly
+            if (trimmed.StartsWith('|') && trimmed.EndsWith('|') && trimmed.All(c => c is '|' or '-' or ':' or ' '))
+                continue;
+
+            // Markdown table row -> clean separated text
+            if (trimmed.StartsWith('|') && trimmed.EndsWith('|') && trimmed.Count(c => c == '|') >= 2)
+            {
+                var cells = trimmed.Trim('|').Split('|').Select(c => c.Trim()).Where(c => c.Length > 0).ToArray();
+                var p = new Paragraph
+                {
+                    Margin = new Thickness(4, 1, 0, 3),
+                    Background = Ui.Brush("#F8FAFC"),
+                    Padding = new Thickness(6, 3, 6, 3)
+                };
+                for (var i = 0; i < cells.Length; i++)
+                {
+                    if (i > 0) p.Inlines.Add(new Run("   ·   ") { Foreground = Ui.Brush("#94A3B8") });
+                    AppendFormattedInlines(p.Inlines, cells[i]);
+                }
+                doc.Blocks.Add(p);
+                continue;
+            }
+
+            // Normal paragraph
+            var para = new Paragraph { Margin = new Thickness(0, 0, 0, 6) };
+            AppendFormattedInlines(para.Inlines, trimmed);
+            doc.Blocks.Add(para);
+        }
+
+        if (inCodeBlock) FlushCodeBlock();
+        return doc;
+    }
+
+    static void AppendFormattedInlines(InlineCollection inlines, string text)
+    {
+        var i = 0;
+        var plain = new StringBuilder();
+
+        void FlushPlain()
+        {
+            if (plain.Length == 0) return;
+            inlines.Add(new Run(plain.ToString()));
+            plain.Clear();
+        }
+
+        while (i < text.Length)
+        {
+            if (i + 1 < text.Length && text[i] == '*' && text[i + 1] == '*')
+            {
+                var end = text.IndexOf("**", i + 2, StringComparison.Ordinal);
+                if (end > i + 2)
+                {
+                    FlushPlain();
+                    inlines.Add(new Run(text[(i + 2)..end]) { FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush("#0F172A") });
+                    i = end + 2;
+                    continue;
+                }
+            }
+            if (text[i] == '`')
+            {
+                var end = text.IndexOf('`', i + 1);
+                if (end > i + 1)
+                {
+                    FlushPlain();
+                    inlines.Add(new Run(" " + text[(i + 1)..end] + " ")
+                    {
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 12,
+                        Background = Ui.Brush("#F1F5F9"),
+                        Foreground = Ui.Brush("#1E293B")
+                    });
+                    i = end + 1;
+                    continue;
+                }
+            }
+            if (text[i] == '*' && (i + 1 < text.Length && text[i + 1] != ' '))
+            {
+                var end = text.IndexOf('*', i + 1);
+                if (end > i + 1 && text[end - 1] != ' ')
+                {
+                    FlushPlain();
+                    inlines.Add(new Run(text[(i + 1)..end]) { FontStyle = FontStyles.Italic });
+                    i = end + 1;
+                    continue;
+                }
+            }
+            plain.Append(text[i++]);
+        }
+        FlushPlain();
     }
 
     void AppendErrorBubble(string errorMessage)
@@ -996,34 +1298,6 @@ public sealed class AiChatWindow : Window
         card.Child = stack;
         messagesPanel.Children.Add(card);
         chatScroll.ScrollToEnd();
-    }
-
-    void ShowTypingIndicator(AiProviderConfig cfg)
-    {
-        RemoveTypingIndicator();
-        var text = Ui.Text($"Đang hỏi {AiAssistantService.GetInfo(cfg.Provider).ShortName} ({cfg.Model})…", 12, Ui.Muted);
-        typingIndicator = new Border
-        {
-            Background = Ui.Brush("#EFF6FF"),
-            BorderBrush = Ui.Brush("#DBEAFE"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(12, 8, 12, 8),
-            Margin = new Thickness(0, 0, 0, 12),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Child = text
-        };
-        messagesPanel.Children.Add(typingIndicator);
-        chatScroll.ScrollToEnd();
-    }
-
-    void RemoveTypingIndicator()
-    {
-        if (typingIndicator != null)
-        {
-            messagesPanel.Children.Remove(typingIndicator);
-            typingIndicator = null;
-        }
     }
 
     static TextBlock FieldLabel(string text)

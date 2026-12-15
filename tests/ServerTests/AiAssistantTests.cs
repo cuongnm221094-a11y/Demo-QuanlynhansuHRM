@@ -13,9 +13,11 @@ public class AiAssistantTests
     {
         public HttpRequestMessage? LastRequest { get; private set; }
         public string? LastBody { get; private set; }
+        public int CallCount { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            CallCount++;
             LastRequest = request;
             LastBody = request.Content != null ? await request.Content.ReadAsStringAsync(cancellationToken) : null;
             return responder(request, LastBody);
@@ -25,8 +27,11 @@ public class AiAssistantTests
     static HttpResponseMessage JsonResponse(string json, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
+    static HttpResponseMessage SseResponse(string ssePayload) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(ssePayload, Encoding.UTF8, "text/event-stream") };
+
     [Fact]
-    public async Task Gemini_UsesHeaderAuth_MapsModelRole_AndFiltersThoughtParts()
+    public async Task Gemini_UsesHeaderAuth_FastThinkingConfig_MapsModelRole_AndFiltersThoughtParts()
     {
         var handler = new StubHandler((_, _) => JsonResponse("""
         {
@@ -42,7 +47,7 @@ public class AiAssistantTests
         }
         """));
         using var ai = new AiAssistantService(new HttpClient(handler));
-        var cfg = new AiProviderConfig(AiProvider.Gemini, "gemini-3.8-flash", "AIza-test-secret-key", "https://generativelanguage.googleapis.com/v1beta");
+        var cfg = new AiProviderConfig(AiProvider.Gemini, "gemini-3.8-flash", "AIza-test-secret-key", "https://generativelanguage.googleapis.com/v1beta", FastMode: true);
         var reply = await ai.SendChatAsync(cfg, "Hệ thống HRM", [
             new AiChatMessage("user", "Xin chào", DateTime.UtcNow),
             new AiChatMessage("assistant", "Chào bạn", DateTime.UtcNow),
@@ -56,9 +61,81 @@ public class AiAssistantTests
 
         var sent = JsonNode.Parse(handler.LastBody!)!.AsObject();
         Assert.Equal("Hệ thống HRM", sent["systemInstruction"]!["parts"]![0]!["text"]!.ToString());
+        Assert.Equal("low", sent["generationConfig"]!["thinkingConfig"]!["thinkingLevel"]!.ToString());
         var contents = sent["contents"]!.AsArray();
         Assert.Equal(3, contents.Count);
         Assert.Equal("model", contents[1]!["role"]!.ToString());
+
+        // Verify per-model thinkingConfig rules
+        Assert.Equal("minimal", AiAssistantService.BuildGeminiThinkingConfig("gemini-3.5-flash-lite", true)!["thinkingLevel"]!.ToString());
+        Assert.Equal("low", AiAssistantService.BuildGeminiThinkingConfig("gemini-4-hydrogen", true)!["thinkingLevel"]!.ToString());
+        Assert.Equal(0, AiAssistantService.BuildGeminiThinkingConfig("gemini-2.5-flash", true)!["thinkingBudget"]!.GetValue<int>());
+        Assert.Null(AiAssistantService.BuildGeminiThinkingConfig("gemini-3.5-flash-lite", false));
+    }
+
+    [Fact]
+    public async Task Gemini_StreamAndThinkingFallback_WorkCleanly()
+    {
+        var handler = new StubHandler((_, body) =>
+        {
+            if (body != null && body.Contains("thinkingConfig", StringComparison.Ordinal))
+                return JsonResponse("""{"error":{"message":"thinkingConfig is not supported by this model"}}""", HttpStatusCode.BadRequest);
+            return SseResponse(
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hidden\",\"thought\":true}]}}]}\n\n" +
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Chào \"}]}}]}\n\n" +
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"bạn!\"}]}}]}\n\n");
+        });
+
+        using var ai = new AiAssistantService(new HttpClient(handler));
+        var cfg = new AiProviderConfig(AiProvider.Gemini, "gemini-3.5-flash-lite", "AIza-stream-key", "https://generativelanguage.googleapis.com/v1beta", FastMode: true);
+        var chunks = new List<string>();
+        var reply = await ai.SendChatStreamAsync(cfg, "System", [new AiChatMessage("user", "Xin chào", DateTime.UtcNow)], c => chunks.Add(c));
+
+        Assert.Equal(2, handler.CallCount); // 1st rejected thinkingConfig -> auto-retried cleanly without it
+        Assert.Contains(":streamGenerateContent?alt=sse", handler.LastRequest!.RequestUri!.ToString());
+        Assert.Equal(["Chào ", "bạn!"], chunks);
+        Assert.Equal("Chào bạn!", reply.Text);
+    }
+
+    [Fact]
+    public async Task Groq_FirstClassProvider_StreamsSseAndFiltersAudioModels()
+    {
+        var handler = new StubHandler((req, _) =>
+        {
+            if (req.RequestUri!.ToString().EndsWith("/models", StringComparison.Ordinal))
+            {
+                return JsonResponse("""
+                {
+                  "data": [
+                    { "id": "openai/gpt-oss-20b" },
+                    { "id": "whisper-large-v3" },
+                    { "id": "qwen/qwen3.8-27b" },
+                    { "id": "gpt-oss-safeguard-20b" }
+                  ]
+                }
+                """);
+            }
+            return SseResponse(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Siêu \"}}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{\"content\":\"nhanh!\"}}]}\n\n" +
+                "data: [DONE]\n\n");
+        });
+
+        using var ai = new AiAssistantService(new HttpClient(handler));
+        var info = AiAssistantService.GetInfo(AiProvider.Groq);
+        Assert.Equal("https://api.groq.com/openai/v1", info.DefaultBaseUrl);
+        Assert.Equal("openai/gpt-oss-20b", info.DefaultModel);
+
+        var cfg = new AiProviderConfig(AiProvider.Groq, info.DefaultModel, "gsk-secret-key", info.DefaultBaseUrl);
+        var models = await ai.ListModelsAsync(cfg);
+        Assert.Equal(["openai/gpt-oss-20b", "qwen/qwen3.8-27b"], models);
+
+        var chunks = new List<string>();
+        var reply = await ai.SendChatStreamAsync(cfg, "System", [new AiChatMessage("user", "Test", DateTime.UtcNow)], c => chunks.Add(c));
+        Assert.Equal(["Siêu ", "nhanh!"], chunks);
+        Assert.Equal("Siêu nhanh!", reply.Text);
+        Assert.Equal("Bearer", handler.LastRequest!.Headers.Authorization!.Scheme);
+        Assert.Equal("gsk-secret-key", handler.LastRequest.Headers.Authorization.Parameter);
     }
 
     [Fact]
@@ -88,16 +165,26 @@ public class AiAssistantTests
     }
 
     [Fact]
-    public async Task Claude_Uses2026ApiVersion_OmitsSamplingParams_AndNormalizesAlternation()
+    public async Task Claude_Uses2026ApiVersion_OmitsSamplingParams_StreamsTextDeltas_AndNormalizesAlternation()
     {
-        var handler = new StubHandler((_, _) => JsonResponse("""
+        var handler = new StubHandler((_, body) =>
         {
-          "content": [
-            { "type": "thinking", "thinking": "hidden" },
-            { "type": "text", "text": "Phản hồi từ Claude 5.5." }
-          ]
-        }
-        """));
+            if (body != null && body.Contains("\"stream\":true", StringComparison.Ordinal))
+            {
+                return SseResponse(
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"secret\"}}\n\n" +
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Xin chào \"}}\n\n" +
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Claude!\"}}\n\n");
+            }
+            return JsonResponse("""
+            {
+              "content": [
+                { "type": "thinking", "thinking": "hidden" },
+                { "type": "text", "text": "Phản hồi từ Claude 5.5." }
+              ]
+            }
+            """);
+        });
         using var ai = new AiAssistantService(new HttpClient(handler));
         var cfg = new AiProviderConfig(AiProvider.Claude, "claude-haiku-5-5", "sk-ant-secret", "https://api.anthropic.com");
         var reply = await ai.SendChatAsync(cfg, "System HRM", [
@@ -121,6 +208,11 @@ public class AiAssistantTests
         Assert.Equal("user", messages[0]!["role"]!.ToString());
         Assert.Contains("Câu 1", messages[0]!["content"]!.ToString());
         Assert.Contains("Câu 2", messages[0]!["content"]!.ToString());
+
+        var streamChunks = new List<string>();
+        var streamed = await ai.SendChatStreamAsync(cfg, "System HRM", [new AiChatMessage("user", "Chào", DateTime.UtcNow)], c => streamChunks.Add(c));
+        Assert.Equal(["Xin chào ", "Claude!"], streamChunks);
+        Assert.Equal("Xin chào Claude!", streamed.Text);
     }
 
     [Fact]
@@ -138,13 +230,13 @@ public class AiAssistantTests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ai.SendChatAsync(remoteHttpCfg, "System", [new AiChatMessage("user", "Chào", DateTime.UtcNow)]));
 
-        var remoteNoKeyCfg = new AiProviderConfig(AiProvider.Custom, "llama-3.3-70b-versatile", "", "https://api.groq.com/openai/v1");
+        var remoteNoKeyCfg = new AiProviderConfig(AiProvider.Custom, "google/gemini-2.0-flash-exp:free", "", "https://openrouter.ai/api/v1");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ai.SendChatAsync(remoteNoKeyCfg, "System", [new AiChatMessage("user", "Chào", DateTime.UtcNow)]));
     }
 
     [Fact]
-    public async Task ListModels_AndErrorRedaction_WorkCleanly()
+    public async Task ListModels_ErrorRedaction_AndMarkdownStrip_WorkCleanly()
     {
         var handler = new StubHandler((req, _) =>
         {
@@ -164,14 +256,20 @@ public class AiAssistantTests
         });
 
         using var ai = new AiAssistantService(new HttpClient(handler));
-        var cfg = new AiProviderConfig(AiProvider.Gemini, "gemini-3.8-flash", "AIza-SUPER-SECRET", "https://generativelanguage.googleapis.com/v1beta");
+        var cfg = new AiProviderConfig(AiProvider.Gemini, "gemini-3.5-flash-lite", "AIza-SUPER-SECRET", "https://generativelanguage.googleapis.com/v1beta");
         var models = await ai.ListModelsAsync(cfg);
-        Assert.Equal(["gemini-3.8-flash", "gemini-3.5-flash-lite"], models);
+        Assert.Equal(["gemini-3.5-flash-lite", "gemini-3.8-flash"], models);
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
             ai.SendChatAsync(cfg, "System", [new AiChatMessage("user", "Test", DateTime.UtcNow)]));
         Assert.Contains("429", ex.Message);
         Assert.DoesNotContain("AIza-SUPER-SECRET", ex.Message);
+
+        var cleaned = AiAssistantService.StripMarkdownForCopy("# BẢN MÔ TẢ\n---\n### THÔNG TIN\n* **Vị trí:** Nhân viên `B2B`");
+        Assert.DoesNotContain("###", cleaned);
+        Assert.DoesNotContain("**", cleaned);
+        Assert.Contains("BẢN MÔ TẢ", cleaned);
+        Assert.Contains("• Vị trí: Nhân viên B2B", cleaned);
     }
 
     [Fact]
@@ -211,7 +309,6 @@ public class AiAssistantTests
                 ["annualLeaveRemaining"] = "10",
                 ["latestReviewRating"] = "Xuất sắc",
                 ["profileCompleteness"] = "94",
-                // Sensitive PII that MUST NEVER appear in any AI prompt
                 ["idNumber"] = "001094012345",
                 ["bankAccount"] = "19001234567890",
                 ["taxCode"] = "8012345678",

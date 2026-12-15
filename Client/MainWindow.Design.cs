@@ -293,7 +293,7 @@ public partial class MainWindow {
         aiBtn.Content = aiBtnContent;
         aiBtn.Padding = new Thickness(10, 0, 10, 0); aiBtn.Margin = new Thickness(0, 0, 7, 0);
         aiBtn.MinHeight = 32; aiBtn.Background = Ui.Brush("#EFF6FF"); aiBtn.BorderBrush = Ui.Brush("#BFDBFE");
-        aiBtn.ToolTip = "Trợ lý Chatbot AI (Gemini Miễn phí / ChatGPT / Claude / Ollama) · Ctrl+I";
+        aiBtn.ToolTip = "Trợ lý Chatbot AI (Gemini Miễn phí / Groq Siêu nhanh 1–2s / ChatGPT / Claude / Ollama) · Ctrl+I";
         AutomationProperties.SetName(aiBtn, "Trợ lý AI");
         rightTools.Children.Add(aiBtn);
 

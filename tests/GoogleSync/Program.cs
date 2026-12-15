@@ -413,30 +413,35 @@ internal static class Program {
         Check(dossierText.Contains("Laptop Dell Latitude")&&dossierText.Contains("Nguyễn Con Nhỏ")&&dossierText.Contains("Tăng ca thử WPF"),
             "printable HTML dossier includes v4.0/v5.0 satellite sections");
 
-        // 7. Real Windows DPAPI AiSettingsStore + WPF AiChatWindow end-to-end test (Gemini mock)
+        // 7. Real Windows DPAPI AiSettingsStore + WPF AiChatWindow SSE streaming & dynamic AppName test
         var aiFolder=Path.Combine(folder,"ai-test");
         Directory.CreateDirectory(aiFolder);
         var aiStore=new AiSettingsStore(aiFolder);
-        aiStore.UpdateProvider(AiProvider.Gemini,"gemini-3.8-flash","AIza-win-dpapi-secret-999","https://generativelanguage.googleapis.com/v1beta",includeHrmContext:true);
+        aiStore.UpdateProvider(AiProvider.Gemini,"gemini-3.5-flash-lite","AIza-win-dpapi-secret-999","https://generativelanguage.googleapis.com/v1beta",includeHrmContext:true,fastMode:true);
         var rawAiJson=File.ReadAllText(Path.Combine(aiFolder,"ai-assistant.json"));
         Check(!rawAiJson.Contains("AIza-win-dpapi-secret-999",StringComparison.Ordinal),"AiSettingsStore encrypts API key via Windows DPAPI on disk");
         var aiReloaded=new AiSettingsStore(aiFolder);
-        Check(aiReloaded.GetConfig(AiProvider.Gemini).ApiKey=="AIza-win-dpapi-secret-999","AiSettingsStore decrypts API key via Windows DPAPI");
+        Check(aiReloaded.GetConfig(AiProvider.Gemini).ApiKey=="AIza-win-dpapi-secret-999"&&aiReloaded.FastMode,"AiSettingsStore decrypts API key and persists FastMode via Windows DPAPI");
 
         using var mockAiSvc=new AiAssistantService(new HttpClient(new AiMockHandler()));
         var aiWindow=new AiChatWindow("admin","admin","Demo Quản lý nhân sự",aiFolder,dashNow,staff,"Tổng quan điều hành",mockAiSvc);
+        aiWindow.UpdateAppName("TEST PBM HRM FREE");
+        Check(aiWindow.Title=="Trợ lý AI — TEST PBM HRM FREE","AiChatWindow updates its title dynamically when app name changes");
         await aiWindow.SendPromptAsync("Tóm tắt tình hình nhân sự hiện tại");
         var aiHistory=Field<List<AiChatMessage>>(aiWindow,"history");
         var aiPanel=Field<StackPanel>(aiWindow,"messagesPanel");
         Check(aiHistory.Count==2&&aiHistory[1].Content.Contains("Phản hồi thử WPF từ Gemini",StringComparison.Ordinal)&&aiPanel.Children.Count>=2,
-            "AiChatWindow sends prompt with HRM context and renders assistant bubble");
+            "AiChatWindow streams SSE chunks with HRM context and renders formatted assistant bubble");
         aiWindow.Close();
     }
 
     sealed class AiMockHandler : HttpMessageHandler {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){
-                Content=new StringContent("""{"candidates":[{"content":{"parts":[{"text":"Phản hồi thử WPF từ Gemini: dữ liệu nhân sự hoạt động ổn định."}]},"finishReason":"STOP"}]}""",Encoding.UTF8,"application/json")
+                Content=new StringContent(
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"### Báo cáo nhanh\\n- **Trạng thái:** \"}]}}]}\n\n" +
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Phản hồi thử WPF từ Gemini: dữ liệu nhân sự hoạt động ổn định.\"}]}}]}\n\n",
+                    Encoding.UTF8,"text/event-stream")
             });
     }
 

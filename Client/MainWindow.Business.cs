@@ -15,6 +15,7 @@ public partial class MainWindow {
         }
         var pageLabel=kind=="dashboard"?"Tổng quan điều hành":Schema.Names.GetValueOrDefault(kind,kind);
         if(aiWindow!=null){
+            aiWindow.UpdateAppName(preferences.AppName);
             aiWindow.RefreshContext(latestDashboard,staff,pageLabel);
             if(aiWindow.WindowState==System.Windows.WindowState.Minimized)aiWindow.WindowState=System.Windows.WindowState.Normal;
             aiWindow.Activate();

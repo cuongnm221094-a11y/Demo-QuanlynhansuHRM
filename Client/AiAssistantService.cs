@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -11,6 +12,7 @@ namespace BaoLai.Client;
 public enum AiProvider
 {
     Gemini,
+    Groq,
     OpenAI,
     Claude,
     Custom
@@ -35,14 +37,15 @@ public sealed record AiProviderConfig(
     string Model,
     string ApiKey,
     string BaseUrl,
-    bool IncludeHrmContext = true);
+    bool IncludeHrmContext = true,
+    bool FastMode = true);
 
 public sealed record AiReply(string Text, string Model, AiProvider Provider, TimeSpan Elapsed);
 
 /// <summary>
-/// Cross-platform multi-provider AI chatbot client supporting Google Gemini (Free Tier),
-/// OpenAI (ChatGPT), Anthropic (Claude), and custom OpenAI-compatible endpoints (Ollama, Groq, OpenRouter),
-/// with strict HRM role-based access control and PII redaction.
+/// Cross-platform multi-provider AI chatbot client supporting Google Gemini (Free Tier + fast thinkingConfig),
+/// Groq (Free Tier · ultra-fast 1-2s LPU), OpenAI (ChatGPT), Anthropic (Claude), and custom OpenAI-compatible
+/// endpoints (Ollama / OpenRouter), with real-time SSE streaming, strict HRM RBAC, and PII redaction.
 /// </summary>
 public sealed class AiAssistantService : IDisposable
 {
@@ -55,14 +58,25 @@ public sealed class AiAssistantService : IDisposable
     {
         [AiProvider.Gemini] = new(
             AiProvider.Gemini,
-            "Google Gemini (Có gói Miễn phí)",
+            "Google Gemini (Miễn phí · Khuyên dùng)",
             "Google Gemini",
             "https://generativelanguage.googleapis.com/v1beta",
-            "gemini-3.8-flash",
-            ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-4-hydrogen", "gemini-2.5-flash"],
+            "gemini-3.5-flash-lite",
+            ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-hydrogen", "gemini-2.5-flash"],
             "https://aistudio.google.com/apikey",
             "Lấy Gemini Key miễn phí",
-            "Google AI Studio có gói Free Tier miễn phí (không cần thẻ tín dụng), phù hợp dùng cá nhân & doanh nghiệp nhỏ. Khi vượt giới hạn lượt gọi/phút sẽ tạm báo 429, không tự trừ tiền.",
+            "Google AI Studio có gói Free Tier miễn phí (không cần thẻ tín dụng). Mặc định dùng gemini-3.5-flash-lite kết hợp chế độ Trả lời nhanh + Streaming để phản hồi trong ~2–4 giây.",
+            RequiresApiKey: true),
+        [AiProvider.Groq] = new(
+            AiProvider.Groq,
+            "Groq (Miễn phí · Siêu nhanh 1–2s)",
+            "Groq",
+            "https://api.groq.com/openai/v1",
+            "openai/gpt-oss-20b",
+            ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile"],
+            "https://console.groq.com/keys",
+            "Lấy Groq Key miễn phí",
+            "Groq chạy trên chip LPU siêu tốc (500–1.000 chữ/giây — trả lời chỉ 1–2 giây), miễn phí không cần thẻ tín dụng (~100 lượt/ngày). Gợi ý: openai/gpt-oss-20b (nhanh nhất) hoặc qwen/qwen3.8-27b (tiếng Việt mượt). Bấm '↻ Tải DS' để lấy model mới nhất.",
             RequiresApiKey: true),
         [AiProvider.OpenAI] = new(
             AiProvider.OpenAI,
@@ -73,7 +87,7 @@ public sealed class AiAssistantService : IDisposable
             ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-4o-mini"],
             "https://platform.openai.com/api-keys",
             "Mở OpenAI API Keys",
-            "OpenAI API tách biệt với gói ChatGPT web miễn phí và tính phí trả trước theo token (nạp tối thiểu ~5 USD). Model gpt-6-luna có chi phí tiết kiệm nhất.",
+            "OpenAI API tách biệt với gói ChatGPT web miễn phí và tính phí trả trước theo token (nạp tối thiểu ~5 USD). Model gpt-6-luna phản hồi nhanh và chi phí thấp nhất.",
             RequiresApiKey: true),
         [AiProvider.Claude] = new(
             AiProvider.Claude,
@@ -84,18 +98,18 @@ public sealed class AiAssistantService : IDisposable
             ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
             "https://console.anthropic.com/settings/keys",
             "Mở Claude Console",
-            "Anthropic API tách biệt với claude.ai miễn phí và tính phí trả trước theo token. Model claude-haiku-5-5 phản hồi nhanh và chi phí thấp nhất.",
+            "Anthropic API tách biệt với claude.ai miễn phí và tính phí trả trước theo token. Model claude-haiku-5-5 phản hồi nhanh và tiết kiệm chi phí nhất.",
             RequiresApiKey: true),
         [AiProvider.Custom] = new(
             AiProvider.Custom,
-            "Tùy chỉnh (Ollama cục bộ / Groq / OpenRouter)",
+            "Tùy chỉnh (Ollama cục bộ / OpenRouter)",
             "AI Tùy chỉnh",
             "http://localhost:11434/v1",
             "qwen2.5:7b",
-            ["qwen2.5:7b", "llama3.2", "llama-3.3-70b-versatile", "google/gemini-2.0-flash-exp:free"],
+            ["qwen2.5:7b", "llama3.2", "google/gemini-2.0-flash-exp:free"],
             "https://ollama.com/",
             "Tải Ollama miễn phí",
-            "Tương thích mọi API chuẩn OpenAI: chạy Ollama ngay trên máy Windows (miễn phí 100%, không cần API key, bảo mật dữ liệu tuyệt đối) hoặc Groq / OpenRouter (có model miễn phí).",
+            "Tương thích mọi API chuẩn OpenAI: chạy Ollama ngay trên máy Windows (miễn phí 100%, không cần API key, bảo mật dữ liệu tuyệt đối) hoặc OpenRouter (có model :free).",
             RequiresApiKey: false)
     };
 
@@ -111,7 +125,7 @@ public sealed class AiAssistantService : IDisposable
         }
         else
         {
-            http = new HttpClient { Timeout = TimeSpan.FromSeconds(75) };
+            http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
             ownsHttp = true;
         }
     }
@@ -120,7 +134,7 @@ public sealed class AiAssistantService : IDisposable
         ProviderInfos.TryGetValue(provider, out var info) ? info : ProviderInfos[AiProvider.Gemini];
 
     public static IReadOnlyList<AiProviderInfo> AllProviders =>
-        [ProviderInfos[AiProvider.Gemini], ProviderInfos[AiProvider.OpenAI], ProviderInfos[AiProvider.Claude], ProviderInfos[AiProvider.Custom]];
+        [ProviderInfos[AiProvider.Gemini], ProviderInfos[AiProvider.Groq], ProviderInfos[AiProvider.OpenAI], ProviderInfos[AiProvider.Claude], ProviderInfos[AiProvider.Custom]];
 
     public static string NormalizeBaseUrl(AiProvider provider, string? rawUrl)
     {
@@ -146,8 +160,24 @@ public sealed class AiAssistantService : IDisposable
         {
             var uri = new Uri(baseUrl);
             if (!uri.IsLoopback)
-                throw new InvalidOperationException("API từ xa (Groq / OpenRouter / máy chủ ngoài) cần nhập API Key.");
+                throw new InvalidOperationException("API từ xa (OpenRouter / máy chủ ngoài) cần nhập API Key.");
         }
+    }
+
+    /// <summary>Builds optimal Gemini thinkingConfig when FastMode is enabled to prevent 45-60s hidden reasoning delays.</summary>
+    internal static JsonObject? BuildGeminiThinkingConfig(string model, bool fastMode)
+    {
+        if (!fastMode || string.IsNullOrWhiteSpace(model)) return null;
+        var m = model.Trim().ToLowerInvariant();
+        if (m.StartsWith("models/", StringComparison.Ordinal)) m = m["models/".Length..];
+
+        if (m.Contains("gemini-2.5", StringComparison.Ordinal))
+            return new JsonObject { ["thinkingBudget"] = 0 };
+        if (m.Contains("flash-lite", StringComparison.Ordinal) || m.Contains("gemini-3.6", StringComparison.Ordinal) || m.Contains("gemini-3.5", StringComparison.Ordinal) || m.Contains("gemini-3.7", StringComparison.Ordinal))
+            return new JsonObject { ["thinkingLevel"] = "minimal" };
+        if (m.Contains("gemini-3", StringComparison.Ordinal) || m.Contains("gemini-4", StringComparison.Ordinal))
+            return new JsonObject { ["thinkingLevel"] = "low" };
+        return null;
     }
 
     public async Task<AiReply> SendChatAsync(
@@ -167,9 +197,38 @@ public sealed class AiAssistantService : IDisposable
         var started = DateTime.UtcNow;
         var text = config.Provider switch
         {
-            AiProvider.Gemini => await SendGeminiAsync(baseUrl, model, apiKey, systemPrompt, trimmedHistory, ct),
+            AiProvider.Gemini => await SendGeminiAsync(baseUrl, model, apiKey, systemPrompt, trimmedHistory, config.FastMode, ct),
             AiProvider.Claude => await SendClaudeAsync(baseUrl, model, apiKey, systemPrompt, trimmedHistory, ct),
             _ => await SendOpenAiCompatibleAsync(baseUrl, model, apiKey, systemPrompt, trimmedHistory, config.Provider, ct)
+        };
+        return new AiReply(text.Trim(), model, config.Provider, DateTime.UtcNow - started);
+    }
+
+    /// <summary>
+    /// Streams response deltas in real time via SSE across Gemini, Groq, OpenAI, Claude, and Custom/Ollama endpoints,
+    /// falling back cleanly if a proxy or mock returns a single non-streamed JSON response.
+    /// </summary>
+    public async Task<AiReply> SendChatStreamAsync(
+        AiProviderConfig config,
+        string systemPrompt,
+        IReadOnlyList<AiChatMessage> history,
+        Action<string> onDelta,
+        CancellationToken ct = default)
+    {
+        ValidateConfig(config);
+        var model = config.Model.Trim();
+        var apiKey = (config.ApiKey ?? "").Trim();
+        var baseUrl = NormalizeBaseUrl(config.Provider, config.BaseUrl);
+        var trimmedHistory = TrimHistory(history);
+        if (trimmedHistory.Count == 0)
+            throw new InvalidOperationException("Vui lòng nhập nội dung câu hỏi.");
+
+        var started = DateTime.UtcNow;
+        var text = config.Provider switch
+        {
+            AiProvider.Gemini => await StreamGeminiAsync(baseUrl, model, apiKey, systemPrompt, trimmedHistory, config.FastMode, onDelta, ct),
+            AiProvider.Claude => await StreamClaudeAsync(baseUrl, model, apiKey, systemPrompt, trimmedHistory, onDelta, ct),
+            _ => await StreamOpenAiCompatibleAsync(baseUrl, model, apiKey, systemPrompt, trimmedHistory, config.Provider, onDelta, ct)
         };
         return new AiReply(text.Trim(), model, config.Provider, DateTime.UtcNow - started);
     }
@@ -224,12 +283,13 @@ public sealed class AiAssistantService : IDisposable
                     if (!supportsGen) continue;
                     var name = item["name"]?.ToString() ?? "";
                     if (name.StartsWith("models/", StringComparison.Ordinal)) name = name["models/".Length..];
-                    if (name.Length > 0 && !name.Contains("embedding", StringComparison.OrdinalIgnoreCase) && !name.Contains("imagen", StringComparison.OrdinalIgnoreCase))
+                    if (name.Length > 0 && !name.Contains("embedding", StringComparison.OrdinalIgnoreCase) && !name.Contains("imagen", StringComparison.OrdinalIgnoreCase) && !name.Contains("tts", StringComparison.OrdinalIgnoreCase))
                         models.Add(name);
                 }
             }
             models = models
-                .OrderByDescending(m => m.Contains("flash", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(m => m.Contains("flash-lite", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(m => m.Contains("flash", StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(m => m, StringComparer.OrdinalIgnoreCase)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -241,7 +301,10 @@ public sealed class AiAssistantService : IDisposable
                 foreach (var item in arr.OfType<JsonObject>())
                 {
                     var id = item["id"]?.ToString()?.Trim() ?? "";
-                    if (id.Length > 0) models.Add(id);
+                    if (id.Length == 0) continue;
+                    if (config.Provider == AiProvider.Groq && (id.Contains("whisper", StringComparison.OrdinalIgnoreCase) || id.Contains("guard", StringComparison.OrdinalIgnoreCase) || id.Contains("tts", StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    models.Add(id);
                 }
             }
             models = models.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList();
@@ -249,17 +312,8 @@ public sealed class AiAssistantService : IDisposable
         return models;
     }
 
-    async Task<string> SendGeminiAsync(
-        string baseUrl,
-        string model,
-        string apiKey,
-        string systemPrompt,
-        IReadOnlyList<AiChatMessage> history,
-        CancellationToken ct)
+    static JsonObject BuildGeminiPayload(string model, string systemPrompt, IReadOnlyList<AiChatMessage> history, bool includeThinkingConfig)
     {
-        var modelPath = model.StartsWith("models/", StringComparison.Ordinal) ? model["models/".Length..] : model;
-        var endpoint = $"{baseUrl}/models/{Uri.EscapeDataString(modelPath)}:generateContent";
-
         var contents = new JsonArray();
         foreach (var msg in NormalizeAlternating(history, assistantRole: "model"))
         {
@@ -279,17 +333,156 @@ public sealed class AiAssistantService : IDisposable
             };
         }
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        var thinking = BuildGeminiThinkingConfig(model, includeThinkingConfig);
+        if (thinking != null)
         {
-            Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
-        };
-        req.Headers.Add("x-goog-api-key", apiKey);
+            payload["generationConfig"] = new JsonObject { ["thinkingConfig"] = thinking };
+        }
+        return payload;
+    }
 
-        using var res = await http.SendAsync(req, ct);
-        var body = await res.Content.ReadAsStringAsync(ct);
-        if (!res.IsSuccessStatusCode)
-            throw new HttpRequestException(FormatHttpError(AiProvider.Gemini, model, res.StatusCode, body, apiKey), null, res.StatusCode);
+    static bool IsThinkingConfigRejection(HttpStatusCode status, string body) =>
+        status == HttpStatusCode.BadRequest &&
+        (body.Contains("thinking", StringComparison.OrdinalIgnoreCase) || body.Contains("thinkingConfig", StringComparison.OrdinalIgnoreCase) || body.Contains("thinkingLevel", StringComparison.OrdinalIgnoreCase));
 
+    async Task<string> SendGeminiAsync(
+        string baseUrl,
+        string model,
+        string apiKey,
+        string systemPrompt,
+        IReadOnlyList<AiChatMessage> history,
+        bool fastMode,
+        CancellationToken ct)
+    {
+        var modelPath = model.StartsWith("models/", StringComparison.Ordinal) ? model["models/".Length..] : model;
+        var endpoint = $"{baseUrl}/models/{Uri.EscapeDataString(modelPath)}:generateContent";
+
+        async Task<(HttpStatusCode Status, string Body)> PostOnce(bool useThinkingConfig)
+        {
+            var payload = BuildGeminiPayload(modelPath, systemPrompt, history, useThinkingConfig);
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+            };
+            req.Headers.Add("x-goog-api-key", apiKey);
+            using var res = await http.SendAsync(req, ct);
+            return (res.StatusCode, await res.Content.ReadAsStringAsync(ct));
+        }
+
+        var (status, body) = await PostOnce(fastMode);
+        if (fastMode && IsThinkingConfigRejection(status, body))
+            (status, body) = await PostOnce(false);
+
+        if ((int)status < 200 || (int)status >= 300)
+            throw new HttpRequestException(FormatHttpError(AiProvider.Gemini, model, status, body, apiKey), null, status);
+
+        return ExtractGeminiText(body);
+    }
+
+    async Task<string> StreamGeminiAsync(
+        string baseUrl,
+        string model,
+        string apiKey,
+        string systemPrompt,
+        IReadOnlyList<AiChatMessage> history,
+        bool fastMode,
+        Action<string> onDelta,
+        CancellationToken ct)
+    {
+        var modelPath = model.StartsWith("models/", StringComparison.Ordinal) ? model["models/".Length..] : model;
+        var endpoint = $"{baseUrl}/models/{Uri.EscapeDataString(modelPath)}:streamGenerateContent?alt=sse";
+
+        async Task<HttpResponseMessage> OpenStream(bool useThinkingConfig)
+        {
+            var payload = BuildGeminiPayload(modelPath, systemPrompt, history, useThinkingConfig);
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+            };
+            req.Headers.Add("x-goog-api-key", apiKey);
+            return await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        }
+
+        var res = await OpenStream(fastMode);
+        if (fastMode && res.StatusCode == HttpStatusCode.BadRequest)
+        {
+            var errBody = await res.Content.ReadAsStringAsync(ct);
+            res.Dispose();
+            if (IsThinkingConfigRejection(HttpStatusCode.BadRequest, errBody))
+                res = await OpenStream(false);
+            else
+                throw new HttpRequestException(FormatHttpError(AiProvider.Gemini, model, HttpStatusCode.BadRequest, errBody, apiKey), null, HttpStatusCode.BadRequest);
+        }
+
+        using (res)
+        {
+            if (!res.IsSuccessStatusCode)
+            {
+                var err = await res.Content.ReadAsStringAsync(ct);
+                throw new HttpRequestException(FormatHttpError(AiProvider.Gemini, model, res.StatusCode, err, apiKey), null, res.StatusCode);
+            }
+
+            var mediaType = res.Content.Headers.ContentType?.MediaType ?? "";
+            if (mediaType.Contains("json", StringComparison.OrdinalIgnoreCase) && !mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
+            {
+                var singleBody = await res.Content.ReadAsStringAsync(ct);
+                var singleText = ExtractGeminiText(singleBody);
+                if (singleText.Length > 0) onDelta(singleText);
+                return singleText;
+            }
+
+            var sb = new StringBuilder();
+            string? blockReason = null;
+            await using var stream = await res.Content.ReadAsStreamAsync(ct);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var line = await reader.ReadLineAsync(ct);
+                if (line == null) break;
+                if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                var json = line["data:".Length..].Trim();
+                if (json.Length == 0 || json == "[DONE]") continue;
+                try
+                {
+                    var node = JsonNode.Parse(json)?.AsObject();
+                    if (node == null) continue;
+                    var delta = ExtractGeminiVisibleChunk(node);
+                    if (delta.Length > 0)
+                    {
+                        sb.Append(delta);
+                        onDelta(delta);
+                    }
+                    blockReason ??= node["promptFeedback"]?["blockReason"]?.ToString();
+                }
+                catch (JsonException) { }
+            }
+
+            if (sb.Length > 0) return sb.ToString();
+            if (!string.IsNullOrWhiteSpace(blockReason))
+                throw new InvalidOperationException($"Gemini từ chối xử lý yêu cầu ({blockReason}). Hãy diễn đạt lại câu hỏi.");
+            throw new InvalidOperationException("Gemini không trả về nội dung văn bản.");
+        }
+    }
+
+    static string ExtractGeminiVisibleChunk(JsonObject root)
+    {
+        if (root["candidates"] is not JsonArray candidates || candidates.Count == 0 || candidates[0] is not JsonObject first)
+            return "";
+        if (first["content"]?["parts"] is not JsonArray parts)
+            return "";
+        var sb = new StringBuilder();
+        foreach (var part in parts.OfType<JsonObject>())
+        {
+            if (part["thought"]?.GetValue<bool>() == true) continue;
+            var text = part["text"]?.ToString();
+            if (!string.IsNullOrEmpty(text)) sb.Append(text);
+        }
+        return sb.ToString();
+    }
+
+    static string ExtractGeminiText(string body)
+    {
         var root = JsonNode.Parse(body)?.AsObject() ?? throw new InvalidOperationException("Gemini trả về phản hồi trống.");
         if (root["candidates"] is JsonArray candidates && candidates.Count > 0 && candidates[0] is JsonObject first)
         {
@@ -319,19 +512,8 @@ public sealed class AiAssistantService : IDisposable
         throw new InvalidOperationException("Gemini không trả về nội dung văn bản.");
     }
 
-    async Task<string> SendOpenAiCompatibleAsync(
-        string baseUrl,
-        string model,
-        string apiKey,
-        string systemPrompt,
-        IReadOnlyList<AiChatMessage> history,
-        AiProvider provider,
-        CancellationToken ct)
+    static JsonObject BuildOpenAiPayload(string model, string systemPrompt, IReadOnlyList<AiChatMessage> history, bool stream)
     {
-        var endpoint = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-            ? baseUrl
-            : $"{baseUrl}/chat/completions";
-
         var messages = new JsonArray();
         if (!string.IsNullOrWhiteSpace(systemPrompt))
         {
@@ -351,13 +533,29 @@ public sealed class AiAssistantService : IDisposable
             });
         }
 
-        // Omit temperature for broad compatibility across modern reasoning models (GPT-6 / o-series / Ollama).
         var payload = new JsonObject
         {
             ["model"] = model,
             ["messages"] = messages
         };
+        if (stream) payload["stream"] = true;
+        return payload;
+    }
 
+    async Task<string> SendOpenAiCompatibleAsync(
+        string baseUrl,
+        string model,
+        string apiKey,
+        string systemPrompt,
+        IReadOnlyList<AiChatMessage> history,
+        AiProvider provider,
+        CancellationToken ct)
+    {
+        var endpoint = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+            ? baseUrl
+            : $"{baseUrl}/chat/completions";
+
+        var payload = BuildOpenAiPayload(model, systemPrompt, history, stream: false);
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
@@ -370,6 +568,77 @@ public sealed class AiAssistantService : IDisposable
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException(FormatHttpError(provider, model, res.StatusCode, body, apiKey), null, res.StatusCode);
 
+        return ExtractOpenAiText(body);
+    }
+
+    async Task<string> StreamOpenAiCompatibleAsync(
+        string baseUrl,
+        string model,
+        string apiKey,
+        string systemPrompt,
+        IReadOnlyList<AiChatMessage> history,
+        AiProvider provider,
+        Action<string> onDelta,
+        CancellationToken ct)
+    {
+        var endpoint = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
+            ? baseUrl
+            : $"{baseUrl}/chat/completions";
+
+        var payload = BuildOpenAiPayload(model, systemPrompt, history, stream: true);
+        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        if (apiKey.Length > 0)
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
+        using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!res.IsSuccessStatusCode)
+        {
+            var err = await res.Content.ReadAsStringAsync(ct);
+            throw new HttpRequestException(FormatHttpError(provider, model, res.StatusCode, err, apiKey), null, res.StatusCode);
+        }
+
+        var mediaType = res.Content.Headers.ContentType?.MediaType ?? "";
+        if (mediaType.Contains("json", StringComparison.OrdinalIgnoreCase) && !mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            var singleBody = await res.Content.ReadAsStringAsync(ct);
+            var singleText = ExtractOpenAiText(singleBody);
+            if (singleText.Length > 0) onDelta(singleText);
+            return singleText;
+        }
+
+        var sb = new StringBuilder();
+        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var line = await reader.ReadLineAsync(ct);
+            if (line == null) break;
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+            var json = line["data:".Length..].Trim();
+            if (json.Length == 0 || json == "[DONE]") break;
+            try
+            {
+                var node = JsonNode.Parse(json)?.AsObject();
+                var delta = node?["choices"]?[0]?["delta"]?["content"]?.ToString();
+                if (!string.IsNullOrEmpty(delta))
+                {
+                    sb.Append(delta);
+                    onDelta(delta);
+                }
+            }
+            catch (JsonException) { }
+        }
+
+        if (sb.Length > 0) return sb.ToString();
+        throw new InvalidOperationException("API không trả về nội dung văn bản.");
+    }
+
+    static string ExtractOpenAiText(string body)
+    {
         var root = JsonNode.Parse(body)?.AsObject() ?? throw new InvalidOperationException("API trả về phản hồi trống.");
         if (root["choices"] is JsonArray choices && choices.Count > 0 && choices[0] is JsonObject first)
         {
@@ -387,20 +656,8 @@ public sealed class AiAssistantService : IDisposable
         throw new InvalidOperationException("API không trả về nội dung văn bản.");
     }
 
-    async Task<string> SendClaudeAsync(
-        string baseUrl,
-        string model,
-        string apiKey,
-        string systemPrompt,
-        IReadOnlyList<AiChatMessage> history,
-        CancellationToken ct)
+    static JsonObject BuildClaudePayload(string model, string systemPrompt, IReadOnlyList<AiChatMessage> history, bool stream)
     {
-        var endpoint = baseUrl.EndsWith("/messages", StringComparison.OrdinalIgnoreCase)
-            ? baseUrl
-            : baseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
-                ? $"{baseUrl}/messages"
-                : $"{baseUrl}/v1/messages";
-
         var messages = new JsonArray();
         foreach (var msg in NormalizeAlternating(history, assistantRole: "assistant"))
         {
@@ -420,7 +677,25 @@ public sealed class AiAssistantService : IDisposable
         };
         if (!string.IsNullOrWhiteSpace(systemPrompt))
             payload["system"] = systemPrompt;
+        if (stream) payload["stream"] = true;
+        return payload;
+    }
 
+    async Task<string> SendClaudeAsync(
+        string baseUrl,
+        string model,
+        string apiKey,
+        string systemPrompt,
+        IReadOnlyList<AiChatMessage> history,
+        CancellationToken ct)
+    {
+        var endpoint = baseUrl.EndsWith("/messages", StringComparison.OrdinalIgnoreCase)
+            ? baseUrl
+            : baseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                ? $"{baseUrl}/messages"
+                : $"{baseUrl}/v1/messages";
+
+        var payload = BuildClaudePayload(model, systemPrompt, history, stream: false);
         using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
@@ -433,6 +708,84 @@ public sealed class AiAssistantService : IDisposable
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException(FormatHttpError(AiProvider.Claude, model, res.StatusCode, body, apiKey), null, res.StatusCode);
 
+        return ExtractClaudeText(body);
+    }
+
+    async Task<string> StreamClaudeAsync(
+        string baseUrl,
+        string model,
+        string apiKey,
+        string systemPrompt,
+        IReadOnlyList<AiChatMessage> history,
+        Action<string> onDelta,
+        CancellationToken ct)
+    {
+        var endpoint = baseUrl.EndsWith("/messages", StringComparison.OrdinalIgnoreCase)
+            ? baseUrl
+            : baseUrl.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+                ? $"{baseUrl}/messages"
+                : $"{baseUrl}/v1/messages";
+
+        var payload = BuildClaudePayload(model, systemPrompt, history, stream: true);
+        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        req.Headers.Add("x-api-key", apiKey);
+        req.Headers.Add("anthropic-version", AnthropicApiVersion);
+
+        using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!res.IsSuccessStatusCode)
+        {
+            var err = await res.Content.ReadAsStringAsync(ct);
+            throw new HttpRequestException(FormatHttpError(AiProvider.Claude, model, res.StatusCode, err, apiKey), null, res.StatusCode);
+        }
+
+        var mediaType = res.Content.Headers.ContentType?.MediaType ?? "";
+        if (mediaType.Contains("json", StringComparison.OrdinalIgnoreCase) && !mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            var singleBody = await res.Content.ReadAsStringAsync(ct);
+            var singleText = ExtractClaudeText(singleBody);
+            if (singleText.Length > 0) onDelta(singleText);
+            return singleText;
+        }
+
+        var sb = new StringBuilder();
+        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var line = await reader.ReadLineAsync(ct);
+            if (line == null) break;
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+            var json = line["data:".Length..].Trim();
+            if (json.Length == 0 || json == "[DONE]") continue;
+            try
+            {
+                var node = JsonNode.Parse(json)?.AsObject();
+                if (node == null) continue;
+                var type = node["type"]?.ToString();
+                if (type == "content_block_delta" && node["delta"] is JsonObject deltaObj &&
+                    string.Equals(deltaObj["type"]?.ToString(), "text_delta", StringComparison.OrdinalIgnoreCase))
+                {
+                    var text = deltaObj["text"]?.ToString();
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        sb.Append(text);
+                        onDelta(text);
+                    }
+                }
+            }
+            catch (JsonException) { }
+        }
+
+        if (sb.Length > 0) return sb.ToString();
+        throw new InvalidOperationException("Claude không trả về nội dung văn bản.");
+    }
+
+    static string ExtractClaudeText(string body)
+    {
         var root = JsonNode.Parse(body)?.AsObject() ?? throw new InvalidOperationException("Claude trả về phản hồi trống.");
         if (root["content"] is JsonArray blocks)
         {
@@ -484,11 +837,11 @@ public sealed class AiAssistantService : IDisposable
         if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             guidance = $"API Key của {info.ShortName} không hợp lệ hoặc chưa được cấp quyền.";
         else if (status == (HttpStatusCode)402 || lower.Contains("credit") || lower.Contains("billing") || lower.Contains("balance") || lower.Contains("insufficient_quota"))
-            guidance = $"Tài khoản {info.ShortName} chưa nạp credit hoặc đã hết số dư API. Bạn có thể chuyển sang Google Gemini (Miễn phí) hoặc Ollama cục bộ.";
+            guidance = $"Tài khoản {info.ShortName} chưa nạp credit hoặc đã hết số dư API. Bạn có thể chuyển sang Groq (Miễn phí · Siêu nhanh) hoặc Google Gemini (Miễn phí).";
         else if (status == HttpStatusCode.TooManyRequests)
-            guidance = $"{info.ShortName} đang chạm giới hạn lượt gọi (429). Hãy chờ khoảng 30–60 giây rồi thử lại hoặc đổi model nhẹ hơn.";
+            guidance = $"{info.ShortName} đang chạm giới hạn lượt gọi (429). Hãy chờ khoảng 30–60 giây rồi thử lại hoặc đổi model/nhà cung cấp khác.";
         else if (status == HttpStatusCode.NotFound)
-            guidance = $"Không tìm thấy model '{model}' hoặc địa chỉ API không đúng. Hãy bấm 'Tải DS model' để chọn model đang hoạt động.";
+            guidance = $"Không tìm thấy model '{model}' hoặc địa chỉ API không đúng. Hãy bấm '↻ Tải DS' để chọn model đang hoạt động.";
         else
             guidance = $"{info.ShortName} trả về lỗi HTTP {(int)status}.";
 
@@ -513,6 +866,47 @@ public sealed class AiAssistantService : IDisposable
         }
         catch (JsonException) { }
         return body.Trim();
+    }
+
+    /// <summary>Converts Markdown response to clean readable plain text suitable for pasting into Word, Email, or Zalo.</summary>
+    public static string StripMarkdownForCopy(string markdown)
+    {
+        if (string.IsNullOrEmpty(markdown)) return "";
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        var sb = new StringBuilder(markdown.Length);
+        var inFence = false;
+        foreach (var raw in lines)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            {
+                inFence = !inFence;
+                continue;
+            }
+            if (inFence)
+            {
+                sb.AppendLine(raw);
+                continue;
+            }
+            if (trimmed is "---" or "***" or "___")
+            {
+                sb.AppendLine();
+                continue;
+            }
+            var line = raw;
+            var hashCount = 0;
+            while (hashCount < trimmed.Length && trimmed[hashCount] == '#') hashCount++;
+            if (hashCount is >= 1 and <= 6 && hashCount < trimmed.Length && trimmed[hashCount] == ' ')
+                line = trimmed[(hashCount + 1)..].Trim();
+            else if (trimmed.StartsWith("* ", StringComparison.Ordinal) || trimmed.StartsWith("- ", StringComparison.Ordinal))
+            {
+                var indent = raw.Length - raw.TrimStart().Length;
+                line = new string(' ', indent) + "• " + trimmed[2..];
+            }
+            line = line.Replace("**", "").Replace("__", "").Replace("`", "");
+            sb.AppendLine(line);
+        }
+        return sb.ToString().Trim();
     }
 
     /// <summary>
@@ -541,7 +935,7 @@ public sealed class AiAssistantService : IDisposable
         sb.AppendLine($"Bạn là Trợ lý AI chuyên gia Quản trị Nhân sự (HRM) Việt Nam tích hợp trong phần mềm \"{safeApp}\".");
         sb.AppendLine($"Người dùng hiện tại: {username} · Vai trò: {roleLabel} · Ngày hôm nay: {DateTime.Now:dd/MM/yyyy}.");
         sb.AppendLine("Nguyên tắc trả lời:");
-        sb.AppendLine("- Luôn trả lời bằng tiếng Việt rõ ràng, chuyên nghiệp, súc tích, có gạch đầu dòng hoặc bảng ngắn dễ đọc.");
+        sb.AppendLine("- Luôn trả lời bằng tiếng Việt rõ ràng, chuyên nghiệp, súc tích, đi thẳng vào trọng tâm.");
         sb.AppendLine("- Chỉ dựa trên số liệu được cung cấp bên dưới khi phân tích dữ liệu công ty; không tự bịa số liệu nếu không có trong ngữ cảnh.");
         sb.AppendLine("- Khi soạn mẫu văn bản (thư mời, JD, thông báo, quyết định), trình bày sẵn mẫu hoàn chỉnh để người dùng sao chép dùng ngay.");
         sb.AppendLine("- Nếu câu hỏi liên quan pháp luật lao động Việt Nam, đưa ra hướng dẫn tham khảo rõ ràng theo Bộ luật Lao động 2019 và lưu ý đối chiếu quy chế công ty.");
