@@ -2,9 +2,15 @@ name: Build Windows EXE
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Gắn gói ZIP vào GitHub Release (để trống nếu chỉ tải ở Artifacts)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -26,3 +32,12 @@ jobs:
           path: dist/Demo-QuanLyNhanSu-*-win-x64.zip
           archive: false
           if-no-files-found: error
+      - name: Attach package to GitHub Release
+        if: ${{ inputs.release_tag != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $zip = Get-Item dist/Demo-QuanLyNhanSu-*-win-x64.zip | Select-Object -First 1
+          gh release upload "$env:RELEASE_TAG" "$($zip.FullName)" --clobber
