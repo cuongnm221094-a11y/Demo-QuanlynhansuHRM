@@ -108,10 +108,10 @@ public partial class MainWindow:Window {
         renderingPage=true;
         try {
             kind=next;employees=data.Employees;rows=data.Rows;
-            heading.Text=kind switch{"dashboard"=>"Việc cần xử lý","employees"=>"Hồ sơ nhân sự",_=>Schema.Names[kind]};
+            heading.Text=kind switch{"dashboard"=>"Tổng quan điều hành","employees"=>"Hồ sơ nhân sự",_=>Schema.Names[kind]};
             message.Text="Chọn một dòng và nhấn Enter để mở.";
             cards.Children.Clear();SetPageActions();loadedAt=DateTime.Now.ToString("HH:mm");
-            if(data.Dashboard is { } dashboard)RenderDashboard(dashboard);
+            if(data.Dashboard is { } dashboard){RenderDashboard(dashboard);dashboardScroll.ScrollToTop();}
             else RenderRecordPage();
             search.Text=saved?.Query??"";
             if(saved?.Status is { } state&&filter.Items.Contains(state))filter.SelectedItem=state;

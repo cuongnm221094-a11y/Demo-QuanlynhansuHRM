@@ -59,6 +59,7 @@ public partial class MainWindow {
     void ShowLogin(){
         syncTimer.Stop();cloudSignedIn=false;pageLoadSequence++;
         aiWindow?.Close();aiWindow=null;latestDashboard=null;latestAlerts=[];if(notificationPopup!=null)notificationPopup.IsOpen=false;
+        dashDeptMode="headcount";dashDonutMode="status";dashPeopleMode="birthdays";
         role=username="";rows=[];employees=[];rules=new();syncedWindow=null;pageViews.Clear();
         if(offlineHost!=null)offlineHost.Client.DefaultRequestHeaders.Authorization=null;
         if(googleMode)ShowGoogleLogin();

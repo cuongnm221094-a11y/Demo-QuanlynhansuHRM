@@ -556,6 +556,15 @@ internal static class Program {
         var reminders=Field<List<JsonObject>>(main,"rows");
         Check(reminders[0]["recordId"]?.ToString()=="synthetic-contract","time-sensitive contract is prioritized above missing-information reminders");
         Check(table.Columns[^1] is DataGridTemplateColumn,"dashboard offers direct action on reminder rows");
+        var dashAnalytics=Field<Border>(main,"analytics");
+        Check(dashAnalytics.Visibility==Visibility.Visible&&ContainsText(dashAnalytics,"Trung tâm nghiệp vụ nhanh")&&ContainsText(dashAnalytics,"Cơ cấu nhân lực")&&ContainsText(dashAnalytics,"Tuyển dụng & Biến động tháng")&&ContainsText(dashAnalytics,"Sức khỏe hồ sơ nhân sự")&&ContainsText(dashAnalytics,"Sự kiện nhân sự"),
+            "executive dashboard displays quick command center, donut structure, recruitment funnel, profile health and events by default");
+        Set(main,"role","viewer");
+        Invoke(main,"RenderDashboard",Field<JsonObject>(main,"latestDashboard")!);
+        Check(!ContainsText(dashAnalytics,"Tuyển dụng & Biến động tháng")&&!ContainsText(dashAnalytics,"Sức khỏe hồ sơ nhân sự")&&ContainsText(dashAnalytics,"Cơ cấu nhân lực"),
+            "viewer executive dashboard strictly redacts privileged payroll, recruitment and profile health panels");
+        Set(main,"role","admin");
+        Invoke(main,"RenderDashboard",Field<JsonObject>(main,"latestDashboard")!);
         CheckLayout(main,table,1060,585);
         Capture(main,"tong-quan");
         await Call(main,"Load","employees");

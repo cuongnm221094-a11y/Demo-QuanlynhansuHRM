@@ -15,14 +15,19 @@ public partial class MainWindow {
     readonly Dictionary<string, Button> navigation = new();
     readonly Dictionary<string, (Button Button, Border Bar, TextBlock Label)> suiteTabs = new();
     Border analytics = new();
+    Border listCard = new();
+    Grid recordHost = new();
+    ScrollViewer dashboardScroll = new();
+    StackPanel dashboardCanvas = new();
+    Border dashboardTableHost = new();
     Border alertBadge = new();
     TextBlock alertBadgeText = new();
     TextBlock listTitle = new(), resultCount = new(), emptyLabel = new(), breadcrumb = new();
     StackPanel emptyState = new();
     Button addButton = new(), editButton = new(), importButton = new(), exportButton = new(), reportButton = new(), downloadButton = new(), convertButton = new(), offerButton = new();
-    Button distributionButton = new();
+    Button distributionButton = new(), dashboardReportButton = new();
     CheckBox contractColumns = new();
-    bool showDistribution;
+    bool showDistribution = true;
     string loadedAt = "";
     System.Windows.Threading.DispatcherTimer? searchDebounce;
 
@@ -211,7 +216,7 @@ public partial class MainWindow {
 
     void ShowShell() {
         searchDebounce?.Stop();
-        navigation.Clear(); suiteTabs.Clear(); pageViews.Clear(); showDistribution = false; employeeQuickView = false;
+        navigation.Clear(); suiteTabs.Clear(); pageViews.Clear(); showDistribution = true; employeeQuickView = false;
 
         var shell = new DockPanel { Background = Ui.Brush(Ui.Canvas) };
         shell.Resources[typeof(ScrollBar)] = FindResource("WorkspaceScrollBar");
@@ -471,8 +476,14 @@ public partial class MainWindow {
         DockPanel.SetDock(quick, Dock.Right);
         titleRow.Children.Add(quick);
 
-        distributionButton = Button("Báo cáo & Thống kê", () => { showDistribution = !showDistribution; UpdateAnalyticsVisibility(); });
+        dashboardReportButton = Button("↑  Báo cáo 10 sheet", async () => await Guard(ExportSummaryReport));
+        dashboardReportButton.Margin = new Thickness(0, 0, 8, 0);
+        dashboardReportButton.ToolTip = "Xuất báo cáo nhân sự tổng hợp 10 trang tính Excel";
+        quick.Children.Add(dashboardReportButton);
+
+        distributionButton = Button("📋  Việc cần xử lý", ScrollDashboardToAlerts);
         distributionButton.Margin = new Thickness(0, 0, 8, 0);
+        distributionButton.ToolTip = "Cuộn nhanh xuống danh sách cảnh báo & nhắc việc ưu tiên";
         quick.Children.Add(distributionButton);
 
         var refresh = Button("↻  Làm mới", async () => await Guard(async () => { if (googleMode) google?.ClearBrowseCache(); await Load(kind); }));
@@ -493,18 +504,37 @@ public partial class MainWindow {
         summary.Margin = new Thickness(0, 3, 0, 0);
         headings.Children.Add(summary);
 
-        // 4-column MISA AMIS KPI Cards strip
+        // Workspace Body Host: Scrollable Executive Dashboard vs Full-Height Record DataGrid
+        var bodyHost = new Grid();
+        workspace.Children.Add(bodyHost);
+
+        recordHost = new Grid();
+        bodyHost.Children.Add(recordHost);
+
+        dashboardCanvas = new StackPanel { Margin = new Thickness(0, 0, 4, 4) };
         cards = new UniformGrid { Columns = 4, Margin = new Thickness(0, 2, -10, 12) };
-        main.Children.Add(cards);
+        dashboardCanvas.Children.Add(cards);
 
         analytics = new Border { Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed };
-        main.Children.Add(analytics);
+        dashboardCanvas.Children.Add(analytics);
 
-        // Main Elevated White Data Card
+        dashboardTableHost = new Border { Height = 340, Margin = new Thickness(0, 0, 0, 6) };
+        dashboardCanvas.Children.Add(dashboardTableHost);
+
+        dashboardScroll = new ScrollViewer
+        {
+            Content = dashboardCanvas,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Visibility = Visibility.Collapsed
+        };
+        bodyHost.Children.Add(dashboardScroll);
+
+        // Main Elevated White Data Card (reparented into dashboardTableHost on Dashboard, or recordHost on other pages)
         var listPanel = new DockPanel();
-        var listCard = Ui.Card(listPanel, new Thickness(0));
+        listCard = Ui.Card(listPanel, new Thickness(0));
         listCard.ClipToBounds = true;
-        workspace.Children.Add(listCard);
+        recordHost.Children.Add(listCard);
 
         var listHead = new DockPanel { Margin = new Thickness(16, 12, 12, 6) };
         DockPanel.SetDock(listHead, Dock.Top);
@@ -671,29 +701,52 @@ public partial class MainWindow {
         breadcrumb.Text = preferences.AppName + "  /  " + (kind == "dashboard" ? "Tổng quan điều hành" : Schema.Names[kind]);
     }
 
+    void ConfigureDashboardLayout() {
+        var isDash = kind == "dashboard";
+        if (isDash) {
+            if (recordHost.Children.Contains(listCard)) recordHost.Children.Remove(listCard);
+            if (dashboardTableHost.Child != listCard) dashboardTableHost.Child = listCard;
+            recordHost.Visibility = Visibility.Collapsed;
+            dashboardScroll.Visibility = Visibility.Visible;
+        } else {
+            if (dashboardTableHost.Child == listCard) dashboardTableHost.Child = null;
+            if (!recordHost.Children.Contains(listCard)) recordHost.Children.Add(listCard);
+            dashboardScroll.Visibility = Visibility.Collapsed;
+            recordHost.Visibility = Visibility.Visible;
+        }
+    }
+
+    void ScrollDashboardToAlerts() {
+        if (kind != "dashboard") return;
+        _ = Dispatcher.InvokeAsync(() => {
+            if (kind == "dashboard") dashboardTableHost.BringIntoView();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     void UpdateAnalyticsVisibility() {
         var height = Content is FrameworkElement fe && fe.ActualHeight > 0 ? fe.ActualHeight : ActualHeight;
-        var compact = height < 730;
+        var compact = height < 700;
+        ConfigureDashboardLayout();
         cards.Visibility = cards.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        analytics.Visibility = kind == "dashboard" && showDistribution && !compact ? Visibility.Visible : Visibility.Collapsed;
-        distributionButton.Content = showDistribution && !compact ? "Ẩn biểu đồ" : "Báo cáo & Thống kê";
+        analytics.Visibility = kind == "dashboard" && showDistribution ? Visibility.Visible : Visibility.Collapsed;
+        dashboardTableHost.Height = compact ? 295 : 350;
         summary.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         breadcrumb.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        table.RowHeight = compact ? 38 : 45;
+        table.RowHeight = compact ? 38 : 44;
         foreach (Button button in cards.Children) {
-            button.Padding = compact ? new Thickness(12, 8, 12, 8) : new Thickness(15, 12, 15, 11);
+            button.Padding = compact ? new Thickness(12, 9, 12, 9) : new Thickness(15, 12, 15, 11);
             if (button.Content is DockPanel outer && outer.Children.Count > 1 && outer.Children[1] is Grid grid && grid.Children[0] is StackPanel labels) {
-                ((TextBlock)labels.Children[1]).FontSize = compact ? 21 : 25;
-                if (labels.Children.Count > 2) labels.Children[2].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                ((TextBlock)labels.Children[1]).FontSize = compact ? 21 : 24;
+                if (labels.Children.Count > 2) labels.Children[2].Visibility = Visibility.Visible;
             }
         }
     }
 
     void SetPageActions() {
         UpdateNavigation(); UpdateAnalyticsVisibility();
-        addButton.Visibility = role == "viewer" || kind == "audit" ? Visibility.Collapsed : Visibility.Visible;
+        addButton.Visibility = role == "viewer" || kind is "audit" or "dashboard" ? Visibility.Collapsed : Visibility.Visible;
         addButton.Content = kind switch {
-            "employees" or "dashboard" => "+  Thêm nhân viên", "candidates" => "+  Thêm ứng viên", "contracts" => "+  Lập hợp đồng",
+            "employees" => "+  Thêm nhân viên", "candidates" => "+  Thêm ứng viên", "contracts" => "+  Lập hợp đồng",
             "statuses" => "+  Thay đổi công tác", "leaves" => "+  Đăng ký nghỉ phép", "overtime" => "+  Đăng ký tăng ca",
             "salary" => "+  Điều chỉnh lương", "advances" => "+  Đề nghị tạm ứng",
             "discipline" => "+  Khen thưởng / Kỷ luật", "dependents" => "+  Thêm người thân",
@@ -704,14 +757,15 @@ public partial class MainWindow {
         editButton.Visibility = kind is "dashboard" or "employees" || IsEmployeeModule(kind) ? Visibility.Collapsed : Visibility.Visible;
         convertButton.Visibility = kind == "candidates" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         offerButton.Visibility = kind == "candidates" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
-        reportButton.Visibility = kind == "dashboard" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
+        reportButton.Visibility = Visibility.Collapsed;
+        dashboardReportButton.Visibility = kind == "dashboard" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         importButton.Visibility = kind == "employees" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         exportButton.Visibility = role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         downloadButton.Visibility = kind == "files" ? Visibility.Visible : Visibility.Collapsed;
         departmentFilter.Visibility = kind is "users" or "audit" ? Visibility.Collapsed : Visibility.Visible;
         distributionButton.Visibility = kind == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
         editButton.Content = kind == "employees" ? "Mở hồ sơ" : "Mở chi tiết";
-        listTitle.Text = kind == "dashboard" ? "Việc cần xử lý & Cảnh báo" : "Danh sách " + (kind == "employees" ? "nhân viên" : kind == "contracts" ? "hợp đồng" : kind == "candidates" ? "ứng viên" : kind == "users" ? "tài khoản" : "bản ghi");
+        listTitle.Text = kind == "dashboard" ? "Trung tâm Nhắc việc & Cảnh báo ưu tiên" : "Danh sách " + (kind == "employees" ? "nhân viên" : kind == "contracts" ? "hợp đồng" : kind == "candidates" ? "ứng viên" : kind == "users" ? "tài khoản" : "bản ghi");
         ConfigureEmployeeView();
     }
 

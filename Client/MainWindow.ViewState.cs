@@ -44,14 +44,18 @@ public partial class MainWindow {
         return null;
     }
 
-    async Task GoToFilteredPage(string page,string status="Tất cả"){
+    async Task GoToFilteredPage(string page,string status="Tất cả",string? department=null,bool scrollToAlerts=false){
         await Load(page);
         renderingPage=true;
         try{
-            search.Clear();departmentFilter.SelectedIndex=0;
+            search.Clear();
+            if(!string.IsNullOrWhiteSpace(department)&&departmentFilter.Items.Contains(department))
+                departmentFilter.SelectedItem=department;
+            else departmentFilter.SelectedIndex=0;
             filter.SelectedItem=filter.Items.Contains(status)?status:"Tất cả";
         }finally{renderingPage=false;}
         ApplyFilter();
         GridScrollViewer(table)?.ScrollToTop();
+        if(page=="dashboard"&&(scrollToAlerts||status!="Tất cả"))ScrollDashboardToAlerts();
     }
 }
