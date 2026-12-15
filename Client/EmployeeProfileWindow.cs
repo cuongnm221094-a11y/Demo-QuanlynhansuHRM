@@ -147,10 +147,15 @@ public sealed class EmployeeProfileWindow:Window {
         var top=new DockPanel{LastChildFill=true};identityCard.Children.Add(top);
         var headerActions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};DockPanel.SetDock(headerActions,Dock.Right);top.Children.Add(headerActions);
         if(role!="viewer"){headerActions.Children.Add(Action("✎  Sửa hồ sơ",EditPersonal));headerActions.Children.Add(Action("↑  Xuất Excel",ExportDossier));}
-        // Documents dropdown menu (Sơ yếu lý lịch HTML/PDF, Giấy xác nhận công tác HTML/DOCX)
+        var pdfBtn=Action("Xuất PDF",ExportPdf);
+        pdfBtn.Background=Ui.Brush("#FEF2F2");pdfBtn.Foreground=Ui.Brush("#B91C1C");pdfBtn.BorderBrush=Ui.Brush("#FECACA");
+        pdfBtn.ToolTip="Xuất hồ sơ nhân sự cá nhân dạng PDF chuẩn A4";
+        headerActions.Children.Add(pdfBtn);
+        // Documents dropdown menu (Xuất PDF, Sơ yếu lý lịch HTML, Giấy xác nhận công tác HTML/DOCX)
         var docMenu=new ContextMenu();
         void AddDocItem(string label,Func<Task> run){var mi=new MenuItem{Header=label};mi.Click+=async(_,_)=>await Guard(run);docMenu.Items.Add(mi);}
-        AddDocItem("In Sơ yếu lý lịch (HTML / PDF)",PrintDossier);
+        AddDocItem("Xuất Hồ sơ cá nhân (.pdf chuẩn A4)",ExportPdf);
+        AddDocItem("In Sơ yếu lý lịch (HTML)",PrintDossier);
         AddDocItem("In Giấy xác nhận công tác (HTML / PDF)",()=>GenerateCertificate(docx:false));
         AddDocItem("Xuất Word (.docx) Giấy xác nhận công tác",()=>GenerateCertificate(docx:true));
         var docBtn=new Button{Content="Văn bản ▾",FontSize=12,FontWeight=FontWeights.SemiBold,Padding=new Thickness(12,6,12,6),Margin=new Thickness(0,0,7,0),MinHeight=32,Background=Ui.Brush(Ui.Mint),Foreground=Accent,BorderBrush=Ui.Brush("#BFDBFE"),ContextMenu=docMenu};
@@ -472,6 +477,17 @@ public sealed class EmployeeProfileWindow:Window {
     async Task UploadAttachment(string recordId){if(recordId==""){var choices=new List<(string Id,string Label)>{("","Hồ sơ nhân viên (chung)")};foreach(var k in new[]{"contracts","statuses","salary","discipline","leaves","overtime","advances","assets","training","reviews"})foreach(var r in Items(k))choices.Add((S(r,"id"),Schema.Names.GetValueOrDefault(k,k)+" · "+(S(r,"number")!=""?S(r,"number"):S(r,"assetCode")!=""?S(r,"assetCode"):S(r,"courseName")!=""?S(r,"courseName"):S(r,"effectiveDate")!=""?S(r,"effectiveDate"):S(r,"workDate")!=""?S(r,"workDate"):S(r,"requestDate")!=""?S(r,"requestDate"):S(r,"startDate")!=""?S(r,"startDate"):S(r,"title"))));var dialog=new Window{Owner=this,Title="Gắn tài liệu vào nghiệp vụ",Icon=Ui.AppIcon,Width=620,Height=230,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(24)};dialog.Content=panel;panel.Children.Add(new TextBlock{Text="Tài liệu thuộc hồ sơ / hợp đồng / quyết định nào?"});var select=new ComboBox{ItemsSource=choices.Select(x=>x.Label).ToList(),SelectedIndex=0};panel.Children.Add(select);var choose=new Button{Content="Chọn file và tải lên"};choose.Click+=(_,_)=>dialog.DialogResult=true;panel.Children.Add(choose);if(dialog.ShowDialog()!=true)return;recordId=choices[select.SelectedIndex].Id;}await upload(employeeId,recordId);activeTab="files";await Reload();}
     void ShowAttachments(string recordId){var files=Items("files").Where(x=>S(x,"recordId")==recordId).ToList();if(files.Count==0){MessageBox.Show(this,"Chưa có tài liệu gắn với bản ghi này. Dùng nút Đính kèm vào bản ghi.");return;}var window=new Window{Owner=this,Title="Tài liệu liên quan",Icon=Ui.AppIcon,Width=680,Height=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};var panel=new StackPanel{Margin=new Thickness(24)};window.Content=new ScrollViewer{Content=panel};foreach(var f in files){var button=new Button{Content=S(f,"name")};button.Click+=async(_,_)=>{try{await download(f);}catch(Exception ex){MessageBox.Show(window,ex.Message);}};panel.Children.Add(button);}window.ShowDialog();}
     Task ExportDossier(){var dialog=new SaveFileDialog{Filter="Excel|*.xlsx",FileName=S(employee,"code")+"-ho-so.xlsx"};if(dialog.ShowDialog()==true){DossierExport.Write(dialog.FileName,dossier);}return Task.CompletedTask;}
+    async Task ExportPdf(){
+        var dialog=new SaveFileDialog{Filter="Tệp PDF|*.pdf",FileName=EmployeeProfilePdf.BuildSafeFileName(employee)};
+        if(dialog.ShowDialog()!=true)return;
+        var snapshot=(JsonObject)dossier.DeepClone();
+        var appName=AppName;
+        var privileged=role!="viewer";
+        var logo=Ui.AppLogoBytes;
+        await Task.Run(()=>EmployeeProfilePdf.Write(dialog.FileName,snapshot,appName,privileged,logo));
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dialog.FileName){UseShellExecute=true});
+        MessageBox.Show(this,$"Đã xuất hồ sơ nhân sự PDF chuẩn A4:\n{dialog.FileName}",appName,MessageBoxButton.OK,MessageBoxImage.Information);
+    }
     Task PrintDossier(){var temp=Path.Combine(Path.GetTempPath(),$"ho-so-{S(employee,"code")}-{Guid.NewGuid():N}.html");DossierExport.WritePrintableProfileHtml(temp,dossier,AppName,role!="viewer");System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(temp){UseShellExecute=true});return Task.CompletedTask;}
     Task GenerateCertificate(bool docx){
         if(docx){

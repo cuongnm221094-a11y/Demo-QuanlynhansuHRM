@@ -266,22 +266,25 @@ public partial class MainWindow {
         };
         rightTools.Children.Add(connPill);
 
-        // Notification bell with badge
-        var bellGrid = new Grid { Width = 32, Height = 32 };
-        bellGrid.Children.Add(Ui.Icon("\uEA8F", 15, "#475569"));
-        alertBadgeText = Ui.Text("0", 9.5, "#FFFFFF", true);
+        // Notification bell with crisp badge & interactive Notification Center popup
+        var bellGrid = new Grid { Width = 36, Height = 32, ClipToBounds = false };
+        bellGrid.Children.Add(Ui.Icon("\uEA8F", 15.5, "#475569"));
+        alertBadgeText = Ui.Text("0", 9, "#FFFFFF", true);
         alertBadgeText.HorizontalAlignment = HorizontalAlignment.Center;
+        alertBadgeText.VerticalAlignment = VerticalAlignment.Center;
         alertBadge = new Border {
-            Background = Ui.Brush("#EF4444"), CornerRadius = new CornerRadius(8), MinWidth = 16, Height = 16,
+            Background = Ui.Brush("#EF4444"), CornerRadius = new CornerRadius(8), MinWidth = 18, Height = 16,
             Padding = new Thickness(4, 0, 4, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 1, 1, 0), Visibility = Visibility.Collapsed, Child = alertBadgeText
+            Margin = new Thickness(0, -1, -1, 0), Visibility = Visibility.Collapsed, Child = alertBadgeText
         };
         bellGrid.Children.Add(alertBadge);
-        var bellBtn = Button("", async () => await Guard(() => Load("dashboard")));
-        bellBtn.Content = bellGrid; bellBtn.Padding = new Thickness(0); bellBtn.Margin = new Thickness(0, 0, 6, 0);
-        bellBtn.MinHeight = 32; bellBtn.Width = 32; bellBtn.Background = Ui.Brush("#F8FAFC"); bellBtn.BorderBrush = Ui.Brush("#E5E7EB");
-        bellBtn.ToolTip = "Nhắc việc & Cảnh báo nhân sự";
-        rightTools.Children.Add(bellBtn);
+        bellButton = Button("", async () => await Guard(ToggleNotificationsPopup));
+        bellButton.Content = bellGrid; bellButton.Padding = new Thickness(0); bellButton.Margin = new Thickness(0, 0, 7, 0);
+        bellButton.MinHeight = 32; bellButton.Width = 38; bellButton.ClipToBounds = false;
+        bellButton.Background = Ui.Brush("#F8FAFC"); bellButton.BorderBrush = Ui.Brush("#E5E7EB");
+        bellButton.ToolTip = "Mở danh sách Thông báo & Nhắc việc";
+        AutomationProperties.SetName(bellButton, "Thông báo");
+        rightTools.Children.Add(bellButton);
 
         // AI Assistant button (Gemini / ChatGPT / Claude / Ollama)
         var aiBtnContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };

@@ -176,13 +176,24 @@ public partial class MainWindow {
             DockPanel.SetDock(badge, Dock.Left);
             actions.Children.Add(badge);
         }
+        var actionButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var quickPdf = Button("Xuất PDF", async () => await Guard(() => ExportEmployeePdfQuick(id, employee)));
+        quickPdf.Margin = new Thickness(0, 0, 6, 0);
+        quickPdf.Padding = new Thickness(9, 5, 9, 5);
+        quickPdf.MinHeight = 30;
+        quickPdf.FontSize = 11.5;
+        quickPdf.Background = Ui.Brush("#FEF2F2");
+        quickPdf.Foreground = Ui.Brush("#B91C1C");
+        quickPdf.BorderBrush = Ui.Brush("#FECACA");
+        quickPdf.ToolTip = "Xuất hồ sơ cá nhân ra tệp PDF chuẩn A4";
+        actionButtons.Children.Add(quickPdf);
         var open = Button("Mở hồ sơ  ›", async () => await Guard(() => OpenProfile(id)), true);
         open.Margin = new Thickness(0);
         open.Padding = new Thickness(11, 5, 11, 5);
         open.MinHeight = 30;
         open.FontSize = 12;
-        open.HorizontalAlignment = HorizontalAlignment.Right;
-        actions.Children.Add(open);
+        actionButtons.Children.Add(open);
+        actions.Children.Add(actionButtons);
 
         // Visual Profile Completeness Bar (non-viewer)
         if (role != "viewer" && employee["profileCompleteness"] != null && int.TryParse(employee["profileCompleteness"]!.ToString(), out var pct)) {
@@ -275,6 +286,21 @@ public partial class MainWindow {
             AutomationProperties.SetName(link, label);
             links.Children.Add(link);
         }
+    }
+
+    async Task ExportEmployeePdfQuick(string employeeId, JsonObject employeeRow) {
+        var dlg = new Microsoft.Win32.SaveFileDialog {
+            Filter = "Tệp PDF|*.pdf",
+            FileName = EmployeeProfilePdf.BuildSafeFileName(employeeRow)
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        var dossier = (await BrowseApi("employees/" + Uri.EscapeDataString(employeeId) + "/dossier")).AsObject();
+        var appName = preferences.AppName;
+        var privileged = role != "viewer";
+        var logo = preferences.Logo;
+        await Task.Run(() => EmployeeProfilePdf.Write(dlg.FileName, dossier, appName, privileged, logo));
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+        MessageBox.Show(this, $"Đã xuất hồ sơ nhân sự PDF chuẩn A4:\n{dlg.FileName}", appName, MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     static StackPanel IconLabel(string glyph, string label) {

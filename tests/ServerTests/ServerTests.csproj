@@ -5,11 +5,13 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="QuestPDF" Version="2026.9.2" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Server/Server.csproj" />
     <Compile Include="../../Client/AiAssistantService.cs" Link="AiAssistantService.cs" />
+    <Compile Include="../../Client/EmployeeProfilePdf.cs" Link="EmployeeProfilePdf.cs" />
   </ItemGroup>
 </Project>

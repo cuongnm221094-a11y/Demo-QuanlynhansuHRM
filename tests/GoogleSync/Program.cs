@@ -192,6 +192,11 @@ internal static class Program {
         await Call(main,"Load","employees");
         Check(Field<TextBlock>(main,"connectionStatus").Text.Contains("Ngoại tuyến")&&ContainsText(Field<Border>(main,"shellBrand"),"Nhân sự An Phú"),
             "the signed-in workspace shows the configured brand and the current data mode");
+        await Call(main,"ToggleNotificationsPopup");
+        var notifPopup=Field<System.Windows.Controls.Primitives.Popup?>(main,"notificationPopup");
+        Check(notifPopup!=null&&notifPopup.Child is Border card&&ContainsText(card,"Thông báo & Nhắc việc"),
+            "clicking notification bell builds and opens interactive Notification Center popup");
+        if(notifPopup!=null)notifPopup.IsOpen=false;
         Capture(main,"che-do-ngoai-tuyen");
         await Call(main,"SelectStorage",online);
         Check(Field<object?>(main,"offlineHost")==null&&Field<List<JsonObject>>(main,"rows").Count==0
@@ -412,6 +417,11 @@ internal static class Program {
         var dossierText=WebUtility.HtmlDecode(File.ReadAllText(dossierHtml));
         Check(dossierText.Contains("Laptop Dell Latitude")&&dossierText.Contains("Nguyễn Con Nhỏ")&&dossierText.Contains("Tăng ca thử WPF"),
             "printable HTML dossier includes v4.0/v5.0 satellite sections");
+
+        var dossierPdf=Path.Combine(folder,EmployeeProfilePdf.BuildSafeFileName(empObj));
+        EmployeeProfilePdf.Write(dossierPdf,fullDossier,"TEST PBM HRM FREE",privileged:true);
+        var pdfBytes=File.ReadAllBytes(dossierPdf);
+        Check(pdfBytes.Length>5000&&Encoding.ASCII.GetString(pdfBytes,0,5)=="%PDF-","EmployeeProfilePdf generates valid A4 PDF dossier with Segoe UI on Windows");
 
         // 7. Real Windows DPAPI AiSettingsStore + WPF AiChatWindow SSE streaming & dynamic AppName test
         var aiFolder=Path.Combine(folder,"ai-test");

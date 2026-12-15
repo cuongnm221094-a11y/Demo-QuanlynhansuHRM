@@ -53,6 +53,7 @@ public partial class MainWindow {
         GoogleConnection.AppName=preferences.AppName;
         Title=preferences.AppName+" "+typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
         var resolvedIcon=(ImageSource?)ClientPreferences.LogoImage(preferences.Logo)??ClientPreferences.DefaultIcon();
+        Ui.AppLogoBytes=preferences.Logo;
         Ui.AppIcon=resolvedIcon;
         Icon=resolvedIcon;
         shellBrand.Child=BrandLine(preferences,28,14,Ui.Ink);

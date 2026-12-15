@@ -10,6 +10,7 @@ namespace BaoLai.Client;
 
 internal static class Ui {
     public static string AppName { get; set; } = ClientPreferences.DefaultName;
+    public static byte[]? AppLogoBytes { get; set; }
     static ImageSource? appIcon;
     public static ImageSource? AppIcon {
         get => appIcon ?? ClientPreferences.DefaultIcon();
