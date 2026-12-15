@@ -20,9 +20,9 @@ public partial class MainWindow
     static int ReminderPriority(JsonObject row) => row["category"]?.ToString() switch
     {
         "Công việc quá hạn" => 0,
-        "Sắp hết hạn" or "CCCD sắp hết hạn" or "Cần báo giảm BHXH" => 1,
+        "Sắp hết hạn" or "CCCD sắp hết hạn" => 1,
         "Đề xuất chờ duyệt" or "Đơn nghỉ phép chờ duyệt" or "Tăng ca chờ duyệt" or "Tạm ứng chờ duyệt" or "Tài sản chưa thu hồi" => 2,
-        "Kết thúc thử việc" or "BHXH cần xử lý" or "Chứng chỉ sắp hết hạn" or "Phụ thuộc sắp hết hạn" or "Rủi ro hiệu suất / nghỉ việc" => 3,
+        "Kết thúc thử việc" or "Chứng chỉ sắp hết hạn" or "Rủi ro hiệu suất / nghỉ việc" => 3,
         _ => 4
     };
 

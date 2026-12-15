@@ -379,69 +379,6 @@ var Operations = (function () {
     return rows.sort(function (a, b) { return s(a, 'employeeCode').localeCompare(s(b, 'employeeCode')); });
   }
 
-  function annualTax(ctx, db, year, taxRegimeParam) {
-    if (ctx.role === 'viewer') fail('Tài khoản chỉ xem không có quyền truy cập quyết toán thuế TNCN.', 403);
-    var targetYear = s({ y: year }, 'y') || today().slice(0, 4);
-    var yr = Number(targetYear);
-    if (!Number.isInteger(yr) || yr < 2000 || yr > 2100) fail('Năm quyết toán không hợp lệ (ví dụ 2026).');
-    var rules = db.rules();
-    var regime = (taxRegimeParam === '2020' || taxRegimeParam === '2026') ? taxRegimeParam : (rules.taxRegime === '2020' ? '2020' : '2026');
-    var personalUnit = Domain.personalDeduction(regime), depUnit = Domain.dependentDeduction(regime);
-    var prefix = targetYear + '-', byEmp = Object.create(null);
-    db.records('payroll').filter(function (p) { return s(p, 'period').indexOf(prefix) === 0; }).forEach(function (p) {
-      var eid = s(p, 'employeeId');
-      if (!byEmp[eid]) byEmp[eid] = [];
-      byEmp[eid].push(p);
-    });
-    var rows = Object.keys(byEmp).map(function (eid) {
-      var grp = byEmp[eid], empRaw = db.record(eid), emp = empRaw ? Workspace.employee(db, empRaw) : null;
-      var totalGross = 0, totalOtPay = 0, totalTaxExempt = 0, totalInsEmp = 0, totalDepMonths = 0, totalWithheld = 0, totalNet = 0;
-      grp.forEach(function (r) {
-        totalGross += Domain.num(r, 'grossSalary');
-        totalOtPay += Domain.num(r, 'otPay');
-        totalTaxExempt += Domain.num(r, 'taxExemptIncome') > 0 ? Domain.num(r, 'taxExemptIncome') : Domain.num(r, 'otTaxExempt');
-        totalInsEmp += Domain.num(r, 'bhxhEmployee') + Domain.num(r, 'bhytEmployee') + Domain.num(r, 'bhtnEmployee');
-        var dep = Number(r.dependentCount) || 0;
-        totalDepMonths += dep;
-        totalWithheld += Domain.num(r, 'pitTax');
-        totalNet += Domain.num(r, 'netSalary');
-      });
-      var totalDeduction = 12 * personalUnit + totalDepMonths * depUnit;
-      var annualAssessable = Math.max(0, totalGross - totalTaxExempt - totalInsEmp - totalDeduction);
-      var annualTaxDue = Domain.annualPitTax(annualAssessable, regime);
-      var diff = annualTaxDue - totalWithheld;
-      return {
-        employeeId: eid,
-        employeeCode: emp ? s(emp, 'code') : s(grp[0], 'employeeCode'),
-        employeeName: emp ? s(emp, 'code') + ' — ' + s(emp, 'name') : s(grp[0], 'employeeName'),
-        fullName: emp ? s(emp, 'name') : s(grp[0], 'employeeName'),
-        department: emp ? s(emp, 'department') : s(grp[0], 'department'),
-        taxCode: emp ? s(emp, 'taxCode') : '',
-        idNumber: emp ? s(emp, 'idNumber') : '',
-        monthsCount: grp.length,
-        dependentMonths: totalDepMonths,
-        totalGross: String(totalGross),
-        totalOtPay: String(totalOtPay),
-        totalTaxExempt: String(totalTaxExempt),
-        totalInsuranceEmployee: String(totalInsEmp),
-        totalPersonalDeduction: String(totalDeduction),
-        annualAssessableIncome: String(annualAssessable),
-        annualTaxDue: String(annualTaxDue),
-        totalTaxWithheld: String(totalWithheld),
-        taxDifference: String(diff),
-        settlementStatus: diff > 0 ? 'Phải nộp thêm' : diff < 0 ? 'Được hoàn / bù trừ' : 'Khớp số đã khấu trừ',
-        totalNet: String(totalNet)
-      };
-    }).sort(function (a, b) { return s(a, 'employeeCode').localeCompare(s(b, 'employeeCode')); });
-    var sum = function (k) { return String(rows.reduce(function (acc, r) { return acc + Domain.num(r, k); }, 0)); };
-    return {
-      year: targetYear, taxRegime: regime, count: rows.length,
-      totalGross: sum('totalGross'), totalTaxWithheld: sum('totalTaxWithheld'),
-      totalAnnualTaxDue: sum('annualTaxDue'), totalDifference: sum('taxDifference'),
-      rows: rows
-    };
-  }
-
   function generatePayroll(ctx, db, input) {
     if (ctx.role !== 'admin') fail('Chỉ quản trị viên được lập bảng lương tháng.', 403);
     var period = s(input, 'period');
@@ -545,10 +482,8 @@ var Operations = (function () {
       var bhtnEmp = insuranceApplies ? Math.round(insSalary * 0.01) : 0;
       var insuranceEmployer = insuranceApplies ? Math.round(insSalary * 0.215) : 0;
 
-      var dependentCount = db.records('dependents').filter(function (dep) {
-        return s(dep, 'employeeId') === empId && s(dep, 'isTaxDependent') === 'Có' && (!Domain.d(dep, 'deductionStart') || dep.deductionStart <= monthEnd) && (!Domain.d(dep, 'deductionEnd') || dep.deductionEnd >= monthStart);
-      }).length;
-      var personalDeduction = Domain.personalDeduction(taxRegime) + dependentCount * Domain.dependentDeduction(taxRegime);
+      var dependentCount = 0;
+      var personalDeduction = Domain.personalDeduction(taxRegime);
       var taxExemptIncome = Math.min(grossSalary, otTaxExempt + lunchExempt);
       var taxableIncome = Math.max(0, grossSalary - taxExemptIncome - bhxhEmp - bhytEmp - bhtnEmp - personalDeduction);
       var pitTax = Domain.pitTax(taxableIncome, taxRegime);
@@ -632,11 +567,6 @@ var Operations = (function () {
     if (path === 'payroll' && method === 'GET') {
       var pMatch = /(?:^|&)period=([^&]*)/.exec(query);
       return listPayroll(ctx, db, pMatch ? decodeURIComponent(pMatch[1]) : '');
-    }
-    if (path === 'payroll/annual-tax' && method === 'GET') {
-      var yMatch = /(?:^|&)year=([^&]*)/.exec(query);
-      var rMatch = /(?:^|&)taxRegime=([^&]*)/.exec(query);
-      return annualTax(ctx, db, yMatch ? decodeURIComponent(yMatch[1]) : '', rMatch ? decodeURIComponent(rMatch[1]) : '');
     }
     if (path === 'payroll/generate' && method === 'POST') return generatePayroll(ctx, db, input);
     if (path === 'payroll/lock' && method === 'POST') return lockPayroll(ctx, db, input);

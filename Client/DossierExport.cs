@@ -24,7 +24,7 @@ public static class DossierExport
             ("contracts", "Hợp đồng"), ("statuses", "Công tác"), ("salary", "Lịch sử lương"),
             ("discipline", "Khen thưởng Kỷ luật"), ("leaves", "Nghỉ phép"), ("attendance", "Chấm công"),
             ("overtime", "Tăng ca OT"), ("advances", "Tạm ứng lương"), ("dependents", "Người thân"),
-            ("insurance", "Bảo hiểm xã hội"), ("assets", "Tài sản"), ("training", "Đào tạo Chứng chỉ"),
+            ("assets", "Tài sản"), ("training", "Đào tạo Chứng chỉ"),
             ("reviews", "Đánh giá KPI"), ("files", "Tài liệu"), ("timeline", "Dòng thời gian")
         })
         {
@@ -100,76 +100,6 @@ public static class DossierExport
         WriteSheets(path, sheets);
     }
 
-    /// <summary>Exports Vietnam BHXH D02-LT monthly increase/decrease/adjustment report joined with Employee Core.</summary>
-    public static void WriteInsuranceD02Report(string path, List<JsonObject> insuranceRows, List<JsonObject> employees)
-    {
-        static string S(JsonObject? o, string k) => o?[k]?.ToString()?.Trim() ?? "";
-        static decimal Num(JsonObject? o, string k) => decimal.TryParse(S(o, k), NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0m;
-        var empById = employees.ToDictionary(e => S(e, "id"), StringComparer.Ordinal);
-        var detailRows = new List<JsonObject>();
-        decimal totalSalary = 0m, totalEmpPay = 0m, totalOrgPay = 0m;
-        int incCount = 0, decCount = 0, adjCount = 0;
-
-        foreach (var ins in insuranceRows)
-        {
-            empById.TryGetValue(S(ins, "employeeId"), out var emp);
-            var sal = Num(ins, "insuranceSalary");
-            var empPay = Math.Round(sal * 0.105m, 0, MidpointRounding.AwayFromZero);
-            var orgPay = Math.Round(sal * 0.215m, 0, MidpointRounding.AwayFromZero);
-            var ev = S(ins, "eventType");
-            if (ev == "Báo tăng") incCount++;
-            else if (ev == "Báo giảm") decCount++;
-            else if (ev == "Điều chỉnh mức đóng") adjCount++;
-            if (ev != "Báo giảm") { totalSalary += sal; totalEmpPay += empPay; totalOrgPay += orgPay; }
-
-            detailRows.Add(new JsonObject
-            {
-                ["code"] = emp != null ? S(emp, "code") : "",
-                ["name"] = emp != null ? S(emp, "name") : S(ins, "employeeName"),
-                ["socialInsuranceNo"] = S(ins, "socialInsuranceNo") != "" ? S(ins, "socialInsuranceNo") : S(emp, "socialInsuranceNo"),
-                ["birthDate"] = S(emp, "birthDate"),
-                ["gender"] = S(emp, "gender"),
-                ["idNumber"] = S(emp, "idNumber"),
-                ["department"] = S(emp, "department"),
-                ["position"] = S(emp, "position"),
-                ["eventType"] = ev,
-                ["effectiveDate"] = S(ins, "effectiveDate"),
-                ["insuranceSalary"] = sal.ToString(CultureInfo.InvariantCulture),
-                ["empContribution"] = empPay.ToString(CultureInfo.InvariantCulture),
-                ["orgContribution"] = orgPay.ToString(CultureInfo.InvariantCulture),
-                ["totalContribution"] = (empPay + orgPay).ToString(CultureInfo.InvariantCulture),
-                ["hospital"] = S(ins, "hospital") != "" ? S(ins, "hospital") : S(emp, "healthInsurancePlace"),
-                ["status"] = S(ins, "status"),
-                ["notes"] = S(ins, "notes")
-            });
-        }
-
-        var d02Fields = new Field[]
-        {
-            new("code", "Mã NV"), new("name", "Họ và tên"), new("socialInsuranceNo", "Mã số BHXH"),
-            new("birthDate", "Ngày sinh", "date"), new("gender", "Giới tính"), new("idNumber", "Số CCCD"),
-            new("department", "Phòng ban"), new("position", "Chức danh / Công việc"),
-            new("eventType", "Nghiệp vụ (D02-LT)"), new("effectiveDate", "Ngày hiệu lực", "date"),
-            new("insuranceSalary", "Mức lương đóng BH", "money"), new("empContribution", "NLĐ đóng (10.5%)", "money"),
-            new("orgContribution", "DN đóng (21.5%)", "money"), new("totalContribution", "Tổng đóng (32%)", "money"),
-            new("hospital", "Nơi ĐK KCB ban đầu"), new("status", "Trạng thái"), new("notes", "Ghi chú")
-        };
-        var summaryRows = new List<JsonObject>
-        {
-            new() { ["metric"] = "Số lao động Báo tăng", ["value"] = incCount.ToString(CultureInfo.InvariantCulture), ["note"] = "Tham gia mới / tăng lại" },
-            new() { ["metric"] = "Số lao động Báo giảm", ["value"] = decCount.ToString(CultureInfo.InvariantCulture), ["note"] = "Nghỉ việc / nghỉ không lương >= 14 ngày" },
-            new() { ["metric"] = "Số lao động Điều chỉnh mức đóng", ["value"] = adjCount.ToString(CultureInfo.InvariantCulture), ["note"] = "" },
-            new() { ["metric"] = "Tổng quỹ lương tham gia BHXH (VNĐ)", ["value"] = totalSalary.ToString(CultureInfo.InvariantCulture), ["note"] = "Không gồm hồ sơ báo giảm" },
-            new() { ["metric"] = "Tổng NLĐ đóng 10.5% (VNĐ)", ["value"] = totalEmpPay.ToString(CultureInfo.InvariantCulture), ["note"] = "BHXH 8% · BHYT 1.5% · BHTN 1%" },
-            new() { ["metric"] = "Tổng DN đóng 21.5% (VNĐ)", ["value"] = totalOrgPay.ToString(CultureInfo.InvariantCulture), ["note"] = "BHXH 17.5% · BHYT 3% · BHTN 1%" },
-            new() { ["metric"] = "Tổng số tiền nộp cơ quan BHXH 32% (VNĐ)", ["value"] = (totalEmpPay + totalOrgPay).ToString(CultureInfo.InvariantCulture), ["note"] = "Đối chiếu biểu mẫu D02-LT" }
-        };
-        WriteSheets(path, [
-            ("Danh sách D02-LT", d02Fields, detailRows),
-            ("Tổng hợp nộp BHXH", [new("metric", "Chỉ tiêu"), new("value", "Giá trị"), new("note", "Ghi chú")], summaryRows)
-        ]);
-    }
-
     /// <summary>Exports Department Payroll Cost Allocation & Vietnam Accounting Journal Entries (TT200/TT133: 642/334/338/3335).</summary>
     public static void WritePayrollAllocationReport(string path, string period, List<JsonObject> allocationRows)
     {
@@ -183,37 +113,6 @@ public static class DossierExport
             new("employerTotalCost", "Tổng chi phí nhân sự DN", "money")
         };
         WriteSheets(path, [("Phân bổ lương " + period, fields, allocationRows)]);
-    }
-
-    /// <summary>Exports Annual Personal Income Tax Settlement (Mẫu 05-1/BK-QTT-TNCN).</summary>
-    public static void WriteAnnualTaxSettlementReport(string path, JsonObject report)
-    {
-        var year = report["year"]?.ToString() ?? DateTime.Today.Year.ToString(CultureInfo.InvariantCulture);
-        var regime = report["taxRegime"]?.ToString() ?? "2026";
-        var rows = (report["rows"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-        var fields = new Field[]
-        {
-            new("employeeCode", "Mã NV"), new("fullName", "Họ và tên"), new("taxCode", "Mã số thuế"),
-            new("idNumber", "Số CCCD"), new("department", "Phòng ban"), new("monthsCount", "Số tháng có TN"),
-            new("dependentMonths", "Tổng tháng NPT"), new("totalGross", "Tổng TN chịu thuế (Gross)", "money"),
-            new("totalTaxExempt", "TN miễn thuế (OT / phụ cấp)", "money"), new("totalInsuranceEmployee", "BH bắt buộc NLĐ đóng", "money"),
-            new("totalPersonalDeduction", "Tổng giảm trừ gia cảnh", "money"), new("annualAssessableIncome", "TN tính thuế cả năm", "money"),
-            new("annualTaxDue", "Thuế TNCN phải nộp cả năm", "money"), new("totalTaxWithheld", "Thuế đã khấu trừ trong năm", "money"),
-            new("taxDifference", "Chênh lệch (+Nộp thêm / -Hoàn)", "money"), new("settlementStatus", "Kết quả quyết toán")
-        };
-        var summary = new List<JsonObject>
-        {
-            new() { ["metric"] = "Năm quyết toán", ["value"] = year, ["note"] = regime == "2020" ? "Biểu 7 bậc (NQ 954/2020: 11tr / 4,4tr)" : "Biểu 5 bậc (Luật Thuế TNCN 2026 & NQ 110/2025: 15,5tr / 6,2tr)" },
-            new() { ["metric"] = "Số cá nhân quyết toán", ["value"] = rows.Count.ToString(CultureInfo.InvariantCulture), ["note"] = "" },
-            new() { ["metric"] = "Tổng thu nhập Gross cả năm (VNĐ)", ["value"] = report["totalGross"]?.ToString() ?? "0", ["note"] = "" },
-            new() { ["metric"] = "Tổng thuế TNCN phải nộp (VNĐ)", ["value"] = report["totalAnnualTaxDue"]?.ToString() ?? "0", ["note"] = "" },
-            new() { ["metric"] = "Tổng thuế đã khấu trừ theo tháng (VNĐ)", ["value"] = report["totalTaxWithheld"]?.ToString() ?? "0", ["note"] = "" },
-            new() { ["metric"] = "Chênh lệch tổng (VNĐ)", ["value"] = report["totalDifference"]?.ToString() ?? "0", ["note"] = "Dương = nộp thêm · Âm = nộp thừa / hoàn thuế" }
-        };
-        WriteSheets(path, [
-            ("05-1 BK-QTT-TNCN " + year, fields, rows),
-            ("Tổng hợp quyết toán", [new("metric", "Chỉ tiêu"), new("value", "Giá trị"), new("note", "Ghi chú")], summary)
-        ]);
     }
 
     public static void WritePrintableProfileHtml(string path, JsonObject dossier, string appName, bool privileged)
@@ -297,11 +196,10 @@ public static class DossierExport
         {
             RenderTable("Lịch sử lương", "salary", [new("effectiveDate", "Ngày hiệu lực"), new("currentSalary", "Tổng lương"), new("baseSalary", "Lương cơ bản"), new("kpi", "KPI"), new("allowance", "Phụ cấp"), new("notes", "Ghi chú")]);
             RenderTable("Khen thưởng & Kỷ luật", "discipline", [new("eventDate", "Ngày"), new("recordType", "Loại"), new("title", "Nội dung"), new("measure", "Hình thức"), new("rewardAmount", "Mức thưởng/phạt"), new("number", "Số QĐ")]);
-            RenderTable("Người thân & Người phụ thuộc", "dependents", [new("fullName", "Họ tên"), new("relationship", "Quan hệ"), new("birthDate", "Ngày sinh"), new("isTaxDependent", "Giảm trừ TNCN"), new("deductionStart", "Từ ngày"), new("deductionEnd", "Đến ngày")]);
+            RenderTable("Người thân & Liên hệ khẩn cấp", "dependents", [new("fullName", "Họ tên"), new("relationship", "Quan hệ"), new("birthDate", "Ngày sinh"), new("phone", "Số điện thoại"), new("isEmergencyContact", "Liên hệ khẩn cấp"), new("notes", "Ghi chú")]);
             RenderTable("Nghỉ phép", "leaves", [new("leaveType", "Loại nghỉ"), new("startDate", "Từ ngày"), new("endDate", "Đến ngày"), new("days", "Số ngày"), new("status", "Trạng thái"), new("reason", "Lý do")]);
             RenderTable("Tăng ca (OT)", "overtime", [new("workDate", "Ngày"), new("otType", "Loại OT"), new("hours", "Số giờ"), new("status", "Trạng thái"), new("reason", "Nội dung")]);
             RenderTable("Tạm ứng lương", "advances", [new("requestDate", "Ngày đề nghị"), new("deductPeriod", "Kỳ trừ"), new("amount", "Số tiền"), new("status", "Trạng thái"), new("reason", "Lý do")]);
-            RenderTable("Bảo hiểm xã hội", "insurance", [new("effectiveDate", "Hiệu lực"), new("eventType", "Nghiệp vụ"), new("insuranceSalary", "Mức đóng"), new("status", "Trạng thái")]);
             RenderTable("Tài sản cấp phát", "assets", [new("assetCode", "Mã TS"), new("assetName", "Tên tài sản"), new("assignedDate", "Ngày giao"), new("returnedDate", "Ngày trả"), new("status", "Trạng thái")]);
             RenderTable("Đào tạo & Chứng chỉ", "training", [new("courseName", "Khóa học / Chứng chỉ"), new("recordType", "Phân loại"), new("startDate", "Ngày cấp"), new("expiryDate", "Hết hạn"), new("result", "Kết quả")]);
             RenderTable("Đánh giá & KPI", "reviews", [new("reviewDate", "Ngày ĐG"), new("reviewType", "Loại"), new("period", "Kỳ"), new("score", "Điểm"), new("kpiCompletion", "% KPI"), new("rating", "Xếp loại"), new("recommendation", "Đề xuất")]);

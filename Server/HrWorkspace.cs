@@ -99,14 +99,8 @@ public sealed class HrSnapshot
         else
             e["managerName"] = "";
 
-        // Active tax dependents count at Today
         var today = Domain.Today;
         var currentPeriod = today.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
-        var dependentCount = byEmployee["dependents"][id].Count(d =>
-            d.S("isTaxDependent") == "Có"
-            && (d.D("deductionStart") == null || d.D("deductionStart") <= today)
-            && (d.D("deductionEnd") == null || d.D("deductionEnd") >= today));
-        e["dependentCount"] = dependentCount;
 
         // Annual leave balance derived from joinDate, seniority and approved leaves in current year
         var leaveQuota = Domain.AnnualLeaveQuota(e.D("joinDate"), e.S("status"), today);
@@ -148,12 +142,6 @@ public sealed class HrSnapshot
 
         // Unreturned company assets
         e["unreturnedAssetsCount"] = byEmployee["assets"][id].Count(a => a.S("status") is "" or "Đang sử dụng");
-
-        // Latest social insurance state
-        var latestInsurance = For("insurance", id).FirstOrDefault();
-        e["activeInsuranceStatus"] = latestInsurance == null
-            ? "Chưa khai báo"
-            : latestInsurance.S("eventType") + " (" + (latestInsurance.S("status") == "" ? "Chờ thực hiện" : latestInsurance.S("status")) + ")";
 
         // Profile completeness score (16 essential checkpoints anchored on Employee Core)
         var checkpoints = new (bool Done, string Label)[]
@@ -216,7 +204,6 @@ public sealed class HrSnapshot
             "advances" => "Tạm ứng " + target.S("deductPeriod"),
             "attendance" => "Chấm công " + target.S("period"),
             "assets" => "Tài sản " + target.S("assetCode"),
-            "insurance" => "BHXH " + target.S("effectiveDate"),
             "training" => "Đào tạo " + target.S("courseName"),
             "reviews" => "Đánh giá " + target.S("period"),
             _ => "Công tác " + target.S("effectiveDate")
@@ -231,7 +218,7 @@ public sealed class HrSnapshot
         var timeline = new List<JsonObject>();
 
         var sections = privileged
-            ? new[] { "contracts", "statuses", "salary", "discipline", "files", "dependents", "leaves", "attendance", "overtime", "advances", "assets", "insurance", "training", "reviews" }
+            ? new[] { "contracts", "statuses", "salary", "discipline", "files", "dependents", "leaves", "attendance", "overtime", "advances", "assets", "training", "reviews" }
             : new[] { "contracts", "statuses" };
 
         foreach (var kind in sections)
@@ -268,7 +255,6 @@ public sealed class HrSnapshot
                     "leaves" => "Nghỉ phép: " + x.S("leaveType") + " (" + x.S("days") + " ngày)",
                     "overtime" => "Tăng ca: " + x.S("otType") + " (" + x.S("hours") + " giờ)",
                     "advances" => "Tạm ứng lương kỳ " + x.S("deductPeriod"),
-                    "insurance" => "BHXH · " + x.S("eventType"),
                     "training" => "Đào tạo / Chứng chỉ · " + x.S("courseName"),
                     "reviews" => x.S("reviewType") + " · " + x.S("period"),
                     _ => kind
@@ -281,7 +267,6 @@ public sealed class HrSnapshot
                     "leaves" => string.Join(" · ", new[] { x.S("status"), x.S("reason") }.Where(s => s != "")),
                     "overtime" => string.Join(" · ", new[] { x.S("status"), x.S("reason") }.Where(s => s != "")),
                     "advances" => string.Join(" · ", new[] { x.S("amount") + " VNĐ", x.S("status"), x.S("reason") }.Where(s => s != "")),
-                    "insurance" => string.Join(" · ", new[] { x.S("status"), x.S("notes") }.Where(s => s != "")),
                     "training" => string.Join(" · ", new[] { x.S("recordType"), x.S("result"), x.S("certificateNo") }.Where(s => s != "")),
                     "reviews" => string.Join(" · ", new[] { x.S("rating"), x.S("kpiCompletion") != "" ? "KPI " + x.S("kpiCompletion") + "%" : "", x.S("recommendation") }.Where(s => s != "")),
                     _ => x.S("notes")
@@ -356,10 +341,6 @@ public sealed class HrSnapshot
                 {
                     foreach (var asset in unreturned)
                         AddTask(e, "Tài sản chưa thu hồi", $"Nhân sự đã nghỉ chưa trả {asset.S("assetCode")} — {asset.S("assetName")}", asset.S("assignedDate"), asset.S("id"), "assets");
-
-                    var latestIns = For("insurance", id).FirstOrDefault();
-                    if (latestIns != null && latestIns.S("eventType") is "Báo tăng" or "Điều chỉnh mức đóng")
-                        AddTask(e, "Cần báo giảm BHXH", "Nhân sự đã nghỉ nhưng chưa ghi nhận báo giảm BHXH", latestIns.S("effectiveDate"), latestIns.S("id"), "insurance");
                 }
             }
 
@@ -419,17 +400,9 @@ public sealed class HrSnapshot
                 if (e.D("idExpiryDate") is DateOnly idExp && idExp.DayNumber - today.DayNumber <= warn)
                     AddTask(e, "CCCD sắp hết hạn", idExp < today ? "CCCD đã quá hạn, cần cập nhật lại" : "CCCD sắp hết hạn sử dụng", e.S("idExpiryDate"), "", "overview");
 
-                // Dependent tax deduction expiry alert
-                foreach (var dep in byEmployee["dependents"][id].Where(d => d.S("isTaxDependent") == "Có" && d.D("deductionEnd") is DateOnly de && de.DayNumber - today.DayNumber <= warn && de.DayNumber - today.DayNumber >= -30))
-                    AddTask(e, "Phụ thuộc sắp hết hạn", $"Giảm trừ gia cảnh cho {dep.S("fullName")} sắp kết thúc", dep.S("deductionEnd"), dep.S("id"), "dependents");
-
                 // Certificate / training expiry alert
                 foreach (var tr in byEmployee["training"][id].Where(t => t.D("expiryDate") is DateOnly te && te.DayNumber - today.DayNumber <= warn))
                     AddTask(e, "Chứng chỉ sắp hết hạn", $"Chứng chỉ {tr.S("courseName")} sắp hết hiệu lực", tr.S("expiryDate"), tr.S("id"), "training");
-
-                // Pending BHXH procedures
-                foreach (var ins in byEmployee["insurance"][id].Where(i => i.S("status") is not "Hoàn tất"))
-                    AddTask(e, "BHXH cần xử lý", $"{ins.S("eventType")} · {ins.S("status")}", ins.S("effectiveDate"), ins.S("id"), "insurance");
 
                 // Pending leave requests
                 foreach (var lv in byEmployee["leaves"][id].Where(l => l.S("status") == "Chờ duyệt"))

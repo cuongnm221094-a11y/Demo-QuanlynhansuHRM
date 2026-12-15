@@ -211,7 +211,7 @@ public static class DocumentTemplates
         Row("BHXH NLĐ đóng (8%)", "- " + MoneyVi(S(row, "bhxhEmployee")));
         Row("BHYT NLĐ đóng (1.5%)", "- " + MoneyVi(S(row, "bhytEmployee")));
         Row("BHTN NLĐ đóng (1%)", "- " + MoneyVi(S(row, "bhtnEmployee")));
-        Row($"Thuế TNCN ({regime} · NPT: {S(row, "dependentCount")})", "- " + MoneyVi(S(row, "pitTax")));
+        Row($"Thuế TNCN ({regime})", "- " + MoneyVi(S(row, "pitTax")));
         if (S(row, "advanceDeduction") != "" && S(row, "advanceDeduction") != "0")
             Row("Khấu trừ tạm ứng lương", "- " + MoneyVi(S(row, "advanceDeduction")));
         Row("Khấu trừ / Kỷ luật khác", "- " + MoneyVi(S(row, "deduction")));

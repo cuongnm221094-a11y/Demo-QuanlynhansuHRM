@@ -18,11 +18,12 @@ Toàn bộ giao diện WPF được xây dựng lại theo phong cách **MISA AM
 - **Tổng quan điều hành & Cảnh báo thông minh (chuẩn AMIS HRM / FastHRM)**:
   - **KPI biến động, Hoàn thiện hồ sơ & Tổng chi phí nhân sự DN**: Hiển thị trực quan nhân sự *Đang làm*, *Thử việc*, *Tạm nghỉ*, *Tuyển mới / Nghỉ việc trong tháng & tỷ lệ biến động (%)*, *Độ hoàn thiện hồ sơ trung bình (%)*, *Quỹ lương hiện hành*, *Tổng chi phí nhân sự doanh nghiệp (gồm 21.5% BHXH DN)*, *Ứng viên*, *Tài sản đang giao*, *Nghỉ phép / Tăng ca (OT) / Tạm ứng chờ duyệt* (tự động ẩn toàn bộ dữ liệu nhạy cảm với vai trò `viewer`).
   - **Báo cáo phân tích đa chiều**: Phân bổ theo phòng ban, cơ cấu thâm niên (`Dưới 3 tháng`, `3 – 12 tháng`, `1 – 3 năm`, `Trên 3 năm`), cơ cấu loại hợp đồng, phân bổ quỹ lương theo phòng ban, phễu tuyển dụng và danh sách **sinh nhật trong tháng**.
-  - **Cảnh báo thông minh tập trung**: Tự động nhắc việc hợp đồng sắp hết hạn/chồng lấn, nhân sự chưa có hợp đồng, sắp hết thử việc, **CCCD/CMND sắp hết hạn**, **người phụ thuộc sắp hết thời hạn giảm trừ**, **chứng chỉ hành nghề sắp hết hạn**, **hồ sơ BHXH cần báo tăng/báo giảm**, **tài sản chưa thu hồi của nhân sự đã nghỉ**, **đơn nghỉ phép / tăng ca (OT) / tạm ứng chờ duyệt**, **rủi ro hiệu suất / nghỉ việc** (khi đánh giá gần nhất dưới ngưỡng), vụ việc kỷ luật chưa xử lý và công việc quá hạn.
+  - **Cảnh báo thông minh tập trung**: Tự động nhắc việc hợp đồng sắp hết hạn/chồng lấn, nhân sự chưa có hợp đồng, sắp hết thử việc, **CCCD/CMND sắp hết hạn**, **chứng chỉ hành nghề sắp hết hạn**, **tài sản chưa thu hồi của nhân sự đã nghỉ**, **đơn nghỉ phép / tăng ca (OT) / tạm ứng chờ duyệt**, **rủi ro hiệu suất / nghỉ việc** (khi đánh giá gần nhất dưới ngưỡng), vụ việc kỷ luật chưa xử lý và công việc quá hạn.
 - **Hồ sơ nhân sự trung tâm (360° Employee Core)**:
+  - **Thông tin pháp lý tra cứu cơ bản**: Lưu trữ *CCCD/CMND*, *Mã số thuế cá nhân*, *Mã số BHXH* và *Nơi ĐK KCB BHYT* ngay trên hồ sơ nhân sự để tra cứu nhanh (ẩn hoàn toàn với vai trò `viewer`).
   - **Độ hoàn thiện hồ sơ (%)**: Tự động chấm điểm 16 tiêu chí quan trọng trên từng nhân sự và liệt kê rõ thông tin còn thiếu.
   - **Thâm niên, Quỹ phép năm, OT tháng & Tạm ứng chờ trừ**: Tự động tính thâm niên và quỹ phép năm theo Bộ luật Lao động (12 ngày/năm + 1 ngày mỗi 5 năm thâm niên), tổng giờ OT đã duyệt trong tháng, tổng tạm ứng chưa khấu trừ và xếp loại đánh giá gần nhất — hiển thị ngay trên *Xem nhanh* và *Hồ sơ chi tiết*.
-  - **Người thân & Người phụ thuộc thuế TNCN**: Lưu liên hệ khẩn cấp, mã số thuế người phụ thuộc và khoảng thời gian giảm trừ gia cảnh (tự động đồng bộ vào công thức tính thuế TNCN hàng tháng và quyết toán năm).
+  - **Người thân & Liên hệ khẩn cấp**: Lưu danh sách người thân, số điện thoại và đánh dấu người liên hệ khẩn cấp cho từng nhân sự.
   - **Trộn mẫu văn bản chuẩn Việt Nam (HTML/PDF & Word `.docx` không cần cài Office)**: Xuất trực tiếp gồm *Sơ yếu lý lịch*, *Giấy xác nhận công tác*, *Thư mời nhận việc (Offer Letter)*, *Hợp đồng lao động*, *Quyết định điều chuyển/bổ nhiệm/nghỉ việc*, *Quyết định điều chỉnh lương* và *Quyết định khen thưởng/kỷ luật*.
 - **Cơ cấu tổ chức & Sơ đồ tổ chức trực quan (Org Chart)**:
   - Quản lý cây Phòng ban (có thể gán *Trưởng phòng*), Chức danh, và **Sơ đồ tổ chức** 2 chế độ: *Theo phòng ban* và *Theo cấp báo cáo trực tiếp (`Quản lý trực tiếp`)* — nhấp đúp trực tiếp nhân viên trên cây để mở Hồ sơ chi tiết.
@@ -32,21 +33,22 @@ Toàn bộ giao diện WPF được xây dựng lại theo phong cách **MISA AM
   - Bấm **✓ Tiếp nhận thành NV** để tự động tạo **Hồ sơ nhân viên** mới, tạo ngay **mức lương khởi điểm** (nếu có Lương Offer) và sinh **4 đầu việc Onboarding** chuẩn.
 - **Chấm công tháng & Tăng ca (OT) chuẩn EasyHRM / AMIS**:
   - **Bảng công tháng (`Chấm công`)**: Tự tổng hợp công chuẩn, ngày nghỉ hưởng lương/không lương từ đơn Nghỉ phép đã duyệt và giờ tăng ca từ đơn Tăng ca đã duyệt; hỗ trợ ca làm việc, đi muộn/số phút muộn, nhập/xuất **Excel Chấm công mở rộng**, sửa trực tiếp từng dòng và **Chốt công tháng** (khóa chỉnh sửa trước khi tính lương, chỉ `admin` được chốt).
-  - **Đăng ký & Phê duyệt Tăng ca (OT) 2 lớp**: Hỗ trợ hệ số chuẩn luật lao động (*Ngày thường 150%*, *Ngày nghỉ tuần 200%*, *Ngày Lễ / Tết 300%*), tự kiểm soát **trần 60 giờ/tháng** theo Bộ luật Lao động (Điều 107 & NQ 17/2022) và tự tính phần **thu nhập tăng ca miễn thuế TNCN** theo quy định.
+  - **Đăng ký & Phê duyệt Tăng ca (OT) 2 lớp**: Hỗ trợ hệ số chuẩn luật lao động (*Ngày thường 150%*, *Ngày nghỉ tuần 200%*, *Ngày Lễ / Tết 300%*), tự kiểm soát **trần 60 giờ/tháng** theo Bộ luật Lao động (Điều 107 & NQ 17/2022) và tự tính phần **thu nhập tăng ca miễn thuế TNCN** khi tính lương tháng.
 - **Nghỉ phép & Quỹ phép năm (phê duyệt 2 lớp)**:
   - Gửi đề xuất nghỉ phép (*Phép năm*, *Nghỉ ốm*, *Thai sản*, *Nghỉ việc riêng hưởng lương*, *Nghỉ không lương*), tự tính số ngày công (loại trừ Chủ nhật), kiểm tra vượt quỹ phép năm và đồng bộ thẳng sang **Chấm công & Bảng lương**.
 - **Tạm ứng lương giữa kỳ (phê duyệt 2 lớp)**:
   - Cho phép đề nghị tạm ứng lương theo kỳ khấu trừ (`yyyy-MM`), tự kiểm soát trần không vượt mức lương tháng hiện hành, tự cảnh báo khi duyệt nghỉ việc nếu còn khoản tạm ứng chưa tất toán, tự khấu trừ khi tính lương và tự chuyển trạng thái sang **Đã khấu trừ** khi chốt bảng lương.
 - **Đánh giá thử việc / 360° & KPI liên thông Bảng lương**:
   - Hỗ trợ điểm *Tự đánh giá*, *Quản lý đánh giá* (có nút gợi ý điểm tổng hợp `30% Tự ĐG + 70% Quản lý`), *% hoàn thành KPI* và *Kỳ lương áp dụng (`yyyy-MM`)* để tự động điều chỉnh khoản lương KPI thực nhận trong kỳ lương; hỗ trợ nút **Ký HĐ chính thức từ đánh giá** ngay trên Hồ sơ.
-- **Bảng lương tháng, Thuế TNCN Luật 2026 (5 bậc), Phân bổ Kế toán & Quyết toán Năm 05/QTT**:
-  - **Tab 1 — Bảng lương tháng & Phiếu lương**: Tự động liên thông dữ liệu từ *Hồ sơ nhân sự*, *Bảng công tháng*, *Nghỉ phép*, *Tăng ca (OT)*, *Đánh giá KPI*, *Khen thưởng – Kỷ luật*, *Tạm ứng lương* và *Người phụ thuộc*. Hỗ trợ **trần đóng BHXH** (`insuranceCap`, mặc định 46.800.000 VNĐ = 20 × lương cơ sở), **cấu hình biểu thuế TNCN 2026 (5 bậc — giảm trừ 15,5 triệu / 6,2 triệu theo NQ 110/2025/UBTVQH15 & Luật 109/2025/QH15)** hoặc chuyển sang **biểu thuế 2020 (7 bậc — 11 triệu / 4,4 triệu)** để đối chiếu dữ liệu cũ. Hỗ trợ xuất **Excel Bảng lương**, **File chuyển khoản ngân hàng (UNC)**, **Phiếu lương cá nhân** và **In hàng loạt toàn bộ phiếu lương kỳ (1 tệp A4 phân trang)**.
+- **Bảng lương tháng & Phân bổ chi phí Kế toán (TT200/TT133)**:
+  - **Tab 1 — Bảng lương tháng & Phiếu lương**: Tự động liên thông dữ liệu từ *Hồ sơ nhân sự*, *Bảng công tháng*, *Nghỉ phép*, *Tăng ca (OT)*, *Đánh giá KPI*, *Khen thưởng – Kỷ luật* và *Tạm ứng lương*. Tự động tính khấu trừ BHXH bắt buộc (8%/1,5%/1% NLĐ + 21,5% DN theo trần `insuranceCap`, mặc định 46.800.000 VNĐ) và thuế TNCN tạm tính hàng tháng (biểu thuế 2026 5 bậc — giảm trừ bản thân 15,5 triệu hoặc biểu thuế 2020 7 bậc — 11 triệu) để tính ra **Thực lĩnh (Net)**. Hỗ trợ xuất **Excel Bảng lương**, **File chuyển khoản ngân hàng (UNC)**, **Phiếu lương cá nhân** và **In hàng loạt toàn bộ phiếu lương kỳ (1 tệp A4 phân trang)**.
   - **Tab 2 — Phân bổ chi phí & Hạch toán Kế toán (TT200/TT133)**: Tự động gom chi phí lương, OT, BHXH NLĐ/DN, thuế TNCN, tạm ứng theo từng phòng ban kèm gợi ý tài khoản hạch toán (`642` / `641` / `622`, `334`, `338`, `3335`, `141`) và xuất Excel cho bộ phận Kế toán.
-  - **Tab 3 — Quyết toán Thuế TNCN năm (`05-1/BK-QTT-TNCN`)**: Tự tổng hợp thu nhập chịu thuế, thu nhập miễn thuế (OT/phụ cấp), bảo hiểm bắt buộc, giảm trừ gia cảnh cả năm và tính chênh lệch *Phải nộp thêm* / *Được hoàn – bù trừ* / *Khớp số đã khấu trừ* theo biểu thuế 2026 hoặc 2020, xuất bảng kê Excel `05-1/BK-QTT-TNCN`.
-- **Bảo hiểm xã hội (BHXH / BHYT / BHTN) & Xuất mẫu D02-LT**:
-  - Quản lý số sổ BHXH, nơi KCB ban đầu trên hồ sơ gốc, theo dõi *Báo tăng*, *Báo giảm*, *Điều chỉnh mức đóng*, *Giải quyết chế độ*, tự cảnh báo báo giảm khi nghỉ việc và hỗ trợ xuất **Bảng kê BHXH mẫu D02-LT** (Excel 2 sheet) trực tiếp từ danh sách.
 - **Tài sản cấp phát, Đào tạo & Chứng chỉ hành nghề**:
   - Cấp phát tài sản (tự sinh mã `TS-YYYYMM-NNN`), tự cảnh báo & sinh đầu việc **Thu hồi tài sản** khi duyệt nghỉ việc; quản lý đào tạo, chứng chỉ hành nghề, ngày hết hạn và **cam kết làm việc sau đào tạo**.
+- **Trợ lý Chatbot AI đa nền tảng (Gemini Miễn phí · ChatGPT · Claude · Ollama cục bộ)**:
+  - Mở nhanh ngay trên thanh công cụ trên cùng (**Trợ lý AI** hoặc phím tắt `Ctrl + I`), hỗ trợ 4 nguồn API theo mô hình tự nhập khóa (*BYOK*): **Google Gemini (có gói Free Tier miễn phí tại Google AI Studio)**, **OpenAI (ChatGPT API)**, **Anthropic (Claude API)** và **Tùy chỉnh chuẩn OpenAI** (**Ollama cục bộ 100% miễn phí trên máy Windows**, **Groq Free**, **OpenRouter Free**).
+  - Hỗ trợ tự tải danh sách model khả dụng, nút kiểm tra kết nối, gợi ý câu hỏi nhanh theo vai trò và sao chép câu trả lời 1 chạm.
+  - **Bảo mật dữ liệu nhân sự**: API Key được mã hóa bằng **Windows DPAPI** trên riêng tài khoản Windows (không lưu vào SQLite hay Google Sheets); công tắc **Đọc dữ liệu tổng hợp HRM** cho phép bật/tắt gửi ngữ cảnh bất cứ lúc nào, tuân thủ chặt phân quyền (`viewer` không đọc được lương/cảnh báo nội bộ) và **tự động ẩn toàn bộ CCCD, số tài khoản ngân hàng, mã số thuế, mã số BHXH, SĐT & Email**.
 - **Nghiệp vụ cốt lõi, Phê duyệt 2 lớp & Báo cáo tổng hợp 10 sheet Excel**:
   - Phân quyền 3 vai trò (`admin`, `hr`, `viewer`); mọi phê duyệt chạy nguyên tử và ghi đầy đủ nhật ký (`audit`).
   - Xuất **Báo cáo nhân sự tổng hợp 10 sheet Excel** (thêm *Phân bổ quỹ lương*, *Phễu tuyển dụng*, *Phép năm & Hoàn thiện HS*), xuất hồ sơ chi tiết đa sheet cho từng nhân viên, nhập Excel kiểm tra lỗi trước và sao lưu/khôi phục `.zip` toàn bộ dữ liệu + tài liệu đính kèm.
@@ -105,20 +107,25 @@ Mỗi công ty/người dùng tự tạo kho Google riêng trong tài khoản Gm
 
 | Vai trò | Quyền hạn |
 | :--- | :--- |
-| **Quản trị viên (`admin`)** | Toàn quyền: quản lý tài khoản, cơ cấu tổ chức & sơ đồ tổ chức, quy tắc tính (gồm biểu thuế TNCN 2026/2020, ngày công chuẩn, trần đóng BHXH), duyệt/từ chối đề xuất, thực hiện trực tiếp mọi nghiệp vụ, chốt công & chốt bảng lương, xem phân bổ kế toán & quyết toán thuế năm, tuyển dụng & tiếp nhận nhân viên, xuất báo cáo tổng hợp, xem nhật ký, sao lưu & khôi phục |
-| **Chuyên viên nhân sự (`hr`)** | Xem/thêm/nhập/xuất hồ sơ nhân sự, tuyển dụng, xuất Offer Letter & tiếp nhận ứng viên, tổng hợp & nhập bảng chấm công nháp, quản lý người thân/tài sản/BHXH (xuất D02-LT)/đào tạo/đánh giá KPI, lập bảng lương nháp, xem phân bổ & quyết toán thuế năm, xuất báo cáo & văn bản; tạo **Đề xuất** (hợp đồng, điều chuyển, nghỉ phép, tăng ca OT, tạm ứng lương, lương, khen thưởng/kỷ luật, nghỉ việc) gửi quản trị viên phê duyệt |
-| **Chỉ xem (`viewer`)** | Xem danh sách nhân viên, sơ đồ tổ chức, hợp đồng và quá trình công tác cơ bản; **ẩn hoàn toàn** chấm công, tăng ca, tạm ứng, thông tin lương, bảng lương, quỹ lương, chi phí DN, quyết toán thuế, phép năm, độ hoàn thiện hồ sơ, tài khoản ngân hàng, CCCD, mã số thuế, sổ BHXH, người thân, tài sản, đào tạo, đánh giá, khen thưởng/kỷ luật và tài liệu nội bộ |
+| **Quản trị viên (`admin`)** | Toàn quyền: quản lý tài khoản, cơ cấu tổ chức & sơ đồ tổ chức, quy tắc tính (gồm biểu thuế TNCN tháng 2026/2020, ngày công chuẩn, trần đóng BHXH), duyệt/từ chối đề xuất, thực hiện trực tiếp mọi nghiệp vụ, chốt công & chốt bảng lương, xem phân bổ chi phí kế toán, tuyển dụng & tiếp nhận nhân viên, xuất báo cáo tổng hợp, dùng Trợ lý AI, xem nhật ký, sao lưu & khôi phục |
+| **Chuyên viên nhân sự (`hr`)** | Xem/thêm/nhập/xuất hồ sơ nhân sự, tuyển dụng, xuất Offer Letter & tiếp nhận ứng viên, tổng hợp & nhập bảng chấm công nháp, quản lý người thân (liên hệ khẩn cấp)/tài sản/đào tạo/đánh giá KPI, lập bảng lương nháp, xem phân bổ chi phí kế toán, xuất báo cáo & văn bản, dùng Trợ lý AI; tạo **Đề xuất** (hợp đồng, điều chuyển, nghỉ phép, tăng ca OT, tạm ứng lương, lương, khen thưởng/kỷ luật, nghỉ việc) gửi quản trị viên phê duyệt |
+| **Chỉ xem (`viewer`)** | Xem danh sách nhân viên, sơ đồ tổ chức, hợp đồng, quá trình công tác cơ bản và hỏi đáp Trợ lý AI ở phạm vi danh mục công khai; **ẩn hoàn toàn** chấm công, tăng ca, tạm ứng, thông tin lương, bảng lương, quỹ lương, chi phí DN, phép năm, độ hoàn thiện hồ sơ, tài khoản ngân hàng, CCCD, mã số thuế, sổ BHXH, người thân, tài sản, đào tạo, đánh giá, khen thưởng/kỷ luật và tài liệu nội bộ |
 
 ### Các thao tác chính
 
-- **Tùy chỉnh tên công ty, logo & Quy tắc tính thuế/lương**: Bấm **⚙ Cài đặt** (góc trên bên phải) để đổi tên phần mềm, tải logo PNG/JPG hoặc chuyển đổi kho **Google / Ngoại tuyến**; vào **Quản trị → Quy tắc tính** để cấu hình *Biểu thuế TNCN (2026 — 5 bậc hoặc 2020 — 7 bậc)*, *Ngày công chuẩn*, *Giờ làm/ngày*, *Trần lương đóng BHXH* và *Phụ cấp ăn trưa miễn thuế*.
+- **Tùy chỉnh tên công ty, logo & Quy tắc tính thuế/lương**: Bấm **⚙ Cài đặt** (góc trên bên phải) để đổi tên phần mềm, tải logo PNG/JPG hoặc chuyển đổi kho **Google / Ngoại tuyến**; vào **Quản trị → Quy tắc tính** để cấu hình *Biểu thuế TNCN tháng (2026 — 5 bậc hoặc 2020 — 7 bậc)*, *Ngày công chuẩn*, *Giờ làm/ngày*, *Trần lương đóng BHXH* và *Phụ cấp ăn trưa miễn thuế*.
+- **Thiết lập & dùng Trợ lý Chatbot AI (`Ctrl + I`)**:
+  1. Bấm nút **Trợ lý AI** ở góc trên bên phải → mở khung **⚙ Cấu hình API**.
+  2. **Dùng miễn phí khuyên dùng**: Chọn **Google Gemini (Có gói Miễn phí)** → bấm **Lấy Gemini Key miễn phí ↗** (Google AI Studio, không cần thẻ tín dụng) → dán khóa vào ô *API Key* → bấm **Lưu cấu hình** và **Kiểm tra kết nối**.
+  3. **Dùng OpenAI (ChatGPT) / Anthropic (Claude)**: Chọn nhà cung cấp tương ứng và dán API Key *(lưu ý: API trả phí tách biệt với bản web ChatGPT/Claude miễn phí)*.
+  4. **Dùng AI cục bộ 100% miễn phí & bảo mật tuyệt đối**: Chọn **Tùy chỉnh** → bấm preset **Ollama cục bộ** (`http://localhost:11434/v1`, không cần API key) hoặc **Groq / OpenRouter (Free)**.
 - **Xem báo cáo & Xuất báo cáo tổng hợp**: Tại màn hình **Tổng quan**, bấm **Báo cáo & Thống kê** để xem biểu đồ phân bổ phòng ban, cơ cấu thâm niên/hợp đồng, biến động nhân sự, độ hoàn thiện hồ sơ trung bình, quỹ lương và tổng chi phí nhân sự DN; bấm **↑ Báo cáo tổng hợp** để xuất file Excel **10 trang tính**.
 - **Nhập danh sách nhân viên từ Excel**: Vào **Nhân viên → ↓ Nhập Excel → Tải mẫu Excel**, điền danh sách rồi chọn tệp để xem trước và nhập. Các dòng hợp lệ sẽ được nhập ngay; dòng lỗi sẽ được gom vào tệp `Ho-so-can-sua-*.xlsx` để chỉnh sửa nhanh.
 - **Thực hiện nghiệp vụ & Xuất văn bản từ Hồ sơ 360°**: Mở hồ sơ một nhân viên (nhấp đúp hoặc nhấn `Enter`) → chọn các nút hành động (**Hợp đồng**, **Điều chuyển**, **Đơn nghỉ phép**, **Tăng ca (OT)**, **Tạm ứng lương**, **Điều chỉnh lương**, **Khen thưởng / KL**, **Nghỉ việc**), quản lý toàn bộ phân hệ vệ tinh ngay trên tab hồ sơ, hoặc bấm **Văn bản ▾** / **Xuất văn bản ▾** để xuất Sơ yếu lý lịch, Giấy xác nhận công tác, Hợp đồng và Quyết định (`.html`/PDF hoặc `.docx`).
-- **Chấm công → Tính lương → Hạch toán → Quyết toán thuế năm**:
+- **Chấm công → Tính lương tháng → Phân bổ chi phí Kế toán**:
   1. Vào **Nghiệp vụ → Chấm công**, chọn kỳ (`yyyy-MM`), bấm **Tổng hợp công tự động** (kéo từ Nghỉ phép & Tăng ca đã duyệt) hoặc nhập từ file Excel chấm công mở rộng → kiểm tra/sửa → **Chốt công tháng** → bấm **Chuyển sang Bảng lương**.
-  2. Trong **Bảng lương**, chọn kỳ lương và biểu thuế (`2026` hoặc `2020`), bấm **Tính lương tự động** → kiểm tra OT miễn thuế, KPI%, tạm ứng khấu trừ → **Chốt bảng lương** → xuất Excel bảng lương, file chuyển khoản ngân hàng (UNC), in Phiếu lương cá nhân hoặc **In toàn bộ phiếu lương (A4)**.
-  3. Chuyển sang **Tab 2 — Phân bổ chi phí & Hạch toán Kế toán** để xuất bảng phân bổ phòng ban kèm bút toán TT200/TT133; chuyển sang **Tab 3 — Quyết toán Thuế TNCN năm (05/QTT)** để kiểm tra và xuất bảng kê `05-1/BK-QTT-TNCN`.
+  2. Trong **Bảng lương**, chọn kỳ lương và biểu thuế tháng (`2026` hoặc `2020`), bấm **Tính lương tự động** → kiểm tra OT miễn thuế, KPI%, khấu trừ BHXH & thuế TNCN tạm tính, tạm ứng khấu trừ → **Chốt bảng lương** → xuất Excel bảng lương, file chuyển khoản ngân hàng (UNC), in Phiếu lương cá nhân hoặc **In toàn bộ phiếu lương (A4)**.
+  3. Chuyển sang **Tab 2 — Phân bổ chi phí & Hạch toán Kế toán** để xuất bảng phân bổ phòng ban kèm bút toán TT200/TT133 cho bộ phận Kế toán.
 - **Sao lưu & Khôi phục**:
   - **Sao lưu**: Vào **Quản trị → Sao lưu dữ liệu** để tải tệp `.zip` chứa toàn bộ dữ liệu và tài liệu đính kèm.
   - **Khôi phục (Ngoại tuyến)**: Vào **Quản trị → Khôi phục sao lưu**, chọn tệp `.zip` đã sao lưu. Hệ thống tự động tạo bản dự phòng `before-restore-*.zip` trước khi khôi phục và yêu cầu đăng nhập lại.
@@ -130,6 +137,7 @@ Mỗi công ty/người dùng tự tạo kho Google riêng trong tài khoản Gm
 | :--- | :--- |
 | `Ctrl + K` | Nhảy nhanh vào ô tìm kiếm |
 | `Ctrl + N` | Thêm mới bản ghi / hồ sơ ở màn hình hiện tại |
+| `Ctrl + I` | Mở Trợ lý Chatbot AI |
 | `F5` hoặc `Ctrl + R` | Làm mới dữ liệu trang hiện tại |
 | `Enter` | Mở hồ sơ / chi tiết dòng đang chọn |
 | `Esc` | Đóng cửa sổ hồ sơ / biểu mẫu đang mở |
@@ -144,7 +152,7 @@ Nếu máy của bạn đã từng cài đặt trước đó và còn lưu tài 
    - **Với chế độ Ngoại tuyến**: Tại màn hình *Đăng nhập ngoại tuyến*, bấm **Đặt lại dữ liệu ngoại tuyến (làm mới từ đầu)**. Dữ liệu cũ sẽ được di chuyển sang thư mục dự phòng `Offline-cu-…` và phần mềm cho phép tạo tài khoản quản trị mới ngay.
    - **Với chế độ Google**: Tại màn hình *Đăng nhập trực tuyến*, bấm **Xóa cấu hình Google đã lưu** để xóa URL `/exec`, tệp OAuth và phiên đăng nhập đã lưu trên máy (không ảnh hưởng dữ liệu trên Google Sheets/Drive).
 2. **Làm sạch toàn bộ chỉ với 1 lần nhấp đúp (Windows)**:
-   - Đóng phần mềm, sau đó nhấp đúp **`Lam-Sach-Du-Lieu.cmd`** (có sẵn trong bộ cài và mã nguồn) và nhập `YES` để xóa sạch toàn bộ thư mục dữ liệu cục bộ (`%LOCALAPPDATA%\DemoQuanLyNhanSu`).
+   - Đóng phần mềm, sau đó nhấp đúp **`Lam-Sach-Du-Lieu.cmd`** (có sẵn trong bộ cài và mã nguồn) và nhập `YES` để xóa sạch toàn bộ thư mục dữ liệu cục bộ (`%LOCALAPPDATA%\DemoQuanLyNhanSu`, bao gồm cả API Key AI đã mã hóa).
 3. **Làm sạch thủ công**:
    - Đóng phần mềm → nhấn `Win + R` → nhập `%LOCALAPPDATA%\DemoQuanLyNhanSu` → xóa thư mục này rồi mở lại `DemoQuanLyNhanSu.exe`.
 
@@ -155,7 +163,7 @@ Nếu máy của bạn đã từng cài đặt trước đó và còn lưu tài 
 ### Cấu trúc mã nguồn
 
 - `DemoQuanLyNhanSu.slnx` — Solution tổng hợp toàn bộ các dự án và bộ test.
-- `Client/` — Ứng dụng giao diện Windows WPF (.NET 10), nhập/xuất Excel & trộn mẫu Word `.docx` (OpenXML thuần), xuất văn bản/Offer Letter/phiếu lương đơn & hàng loạt HTML/PDF, chấm công tháng (`AttendanceWindow.cs`), bảng lương 3 tab — hạch toán — quyết toán thuế TNCN (`PayrollWindow.cs`), bảng kê BHXH D02-LT, sơ đồ tổ chức, đồng bộ Google OAuth/Apps Script và host ngoại tuyến nhúng.
+- `Client/` — Ứng dụng giao diện Windows WPF (.NET 10), nhập/xuất Excel & trộn mẫu Word `.docx` (OpenXML thuần), xuất văn bản/Offer Letter/phiếu lương đơn & hàng loạt HTML/PDF, chấm công tháng (`AttendanceWindow.cs`), bảng lương 2 tab — hạch toán chi phí kế toán (`PayrollWindow.cs`), Trợ lý Chatbot AI đa nền tảng (`AiAssistantService.cs`, `AiSettingsStore.cs`, `AiChatWindow.cs`), sơ đồ tổ chức, đồng bộ Google OAuth/Apps Script và host ngoại tuyến nhúng.
 - `Server/` — Dịch vụ ASP.NET Core (.NET 10) chứa toàn bộ nghiệp vụ nhân sự (`Domain.cs`, `HrWorkspace.cs`, `HrOperations.cs`, `HrApprovals.cs`, `HrExtensions.cs`, `HrService.cs`) và lớp lưu trữ SQLite (WAL) / PostgreSQL.
 - `Google/` — Các mô-đun Google Apps Script (`Forge.gs`, `Store.gs`, `Domain.gs`, `Workspace.gs`, `Operations.gs`, `Approvals.gs`, `Code.gs`, `Setup.gs`). Khi build, `Build-Windows.ps1` tự gộp thành một tệp `Google/DemoQuanLyNhanSuGoogle.gs`.
 - `tests/` — Các bộ kiểm tra tự động (chạy trên CI ở `.github/workflows/ci.yml`):

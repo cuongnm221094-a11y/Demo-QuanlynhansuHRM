@@ -4,7 +4,7 @@ using static BaoLai.Store;
 
 namespace BaoLai;
 
-/// <summary>Employee-core satellite workflows: Candidate conversion, Monthly Attendance & OT aggregation, Automated Payroll (2026 VN PIT/BHXH/KPI/Advances), and Annual PIT Settlement (05/QTT-TNCN).</summary>
+/// <summary>Employee-core satellite workflows: Candidate conversion, Monthly Attendance & OT aggregation, and Monthly Payroll (VN BHXH/PIT/KPI/Advances).</summary>
 public static class HrExtensions
 {
     static string Role(HttpContext c) => ((Dictionary<string, object>)c.Items["user"]!)["role"].ToString()!;
@@ -344,92 +344,7 @@ public static class HrExtensions
             }
         });
 
-        // Annual PIT settlement summary (Mẫu 05-1/BK-QTT-TNCN) aggregated from monthly payrolls & Employee Core
-        app.MapGet("/api/payroll/annual-tax", (HttpContext ctx, string? year, string? taxRegime) =>
-        {
-            if (Role(ctx) == "viewer") return Error("Tài khoản chỉ xem không có quyền truy cập quyết toán thuế TNCN.", 403);
-            var targetYear = string.IsNullOrWhiteSpace(year) ? Domain.Today.Year.ToString(CultureInfo.InvariantCulture) : year.Trim();
-            if (!int.TryParse(targetYear, out var yr) || yr is < 2000 or > 2100)
-                return Error("Năm quyết toán không hợp lệ (ví dụ 2026).");
-
-            lock (db.Gate)
-            {
-                var rules = db.Rules();
-                var regime = !string.IsNullOrWhiteSpace(taxRegime) ? taxRegime.Trim()
-                    : (rules.S("taxRegime") is "2020" or "2026" ? rules.S("taxRegime") : "2026");
-                if (regime is not ("2026" or "2020")) regime = "2026";
-
-                var snapshot = new HrSnapshot(db);
-                var yearPrefix = targetYear + "-";
-                var yearPayrolls = snapshot.Data["payroll"]
-                    .Where(p => p.S("period").StartsWith(yearPrefix, StringComparison.Ordinal))
-                    .GroupBy(p => p.S("employeeId"), StringComparer.Ordinal)
-                    .ToList();
-
-                var personalUnit = Domain.PersonalDeduction(regime);
-                var depUnit = Domain.DependentDeduction(regime);
-                var rows = new List<JsonObject>();
-
-                foreach (var grp in yearPayrolls)
-                {
-                    var empRaw = snapshot.FindById(grp.Key);
-                    var emp = empRaw != null ? snapshot.Employee(empRaw) : null;
-                    var months = grp.Count();
-                    var totalGross = grp.Sum(r => r.Num("grossSalary"));
-                    var totalOtPay = grp.Sum(r => r.Num("otPay"));
-                    var totalTaxExempt = grp.Sum(r => r.Num("taxExemptIncome") > 0m ? r.Num("taxExemptIncome") : r.Num("otTaxExempt"));
-                    var totalInsEmp = grp.Sum(r => r.Num("bhxhEmployee") + r.Num("bhytEmployee") + r.Num("bhtnEmployee"));
-                    var totalDepMonths = grp.Sum(r => int.TryParse(r.S("dependentCount"), out var d) ? d : 0);
-                    // Vietnam 05-1/BK-QTT-TNCN: resident individual receives full 12-month personal deduction (186M in 2026 / 132M in 2020) + actual dependent months
-                    var totalDeduction = 12m * personalUnit + totalDepMonths * depUnit;
-                    var totalWithheld = grp.Sum(r => r.Num("pitTax"));
-                    var totalNet = grp.Sum(r => r.Num("netSalary"));
-
-                    var annualAssessable = Math.Max(0m, totalGross - totalTaxExempt - totalInsEmp - totalDeduction);
-                    var annualTaxDue = Domain.CalculateAnnualVietnamesePitTax(annualAssessable, regime);
-                    var diff = annualTaxDue - totalWithheld;
-
-                    rows.Add(new JsonObject
-                    {
-                        ["employeeId"] = grp.Key,
-                        ["employeeCode"] = emp?.S("code") ?? grp.First().S("employeeCode"),
-                        ["employeeName"] = emp != null ? emp.S("code") + " — " + emp.S("name") : grp.First().S("employeeName"),
-                        ["fullName"] = emp?.S("name") ?? grp.First().S("employeeName"),
-                        ["department"] = emp?.S("department") ?? grp.First().S("department"),
-                        ["taxCode"] = emp?.S("taxCode") ?? "",
-                        ["idNumber"] = emp?.S("idNumber") ?? "",
-                        ["monthsCount"] = months,
-                        ["dependentMonths"] = totalDepMonths,
-                        ["totalGross"] = totalGross.ToString(CultureInfo.InvariantCulture),
-                        ["totalOtPay"] = totalOtPay.ToString(CultureInfo.InvariantCulture),
-                        ["totalTaxExempt"] = totalTaxExempt.ToString(CultureInfo.InvariantCulture),
-                        ["totalInsuranceEmployee"] = totalInsEmp.ToString(CultureInfo.InvariantCulture),
-                        ["totalPersonalDeduction"] = totalDeduction.ToString(CultureInfo.InvariantCulture),
-                        ["annualAssessableIncome"] = annualAssessable.ToString(CultureInfo.InvariantCulture),
-                        ["annualTaxDue"] = annualTaxDue.ToString(CultureInfo.InvariantCulture),
-                        ["totalTaxWithheld"] = totalWithheld.ToString(CultureInfo.InvariantCulture),
-                        ["taxDifference"] = diff.ToString(CultureInfo.InvariantCulture),
-                        ["settlementStatus"] = diff > 0m ? "Phải nộp thêm" : diff < 0m ? "Được hoàn / bù trừ" : "Khớp số đã khấu trừ",
-                        ["totalNet"] = totalNet.ToString(CultureInfo.InvariantCulture)
-                    });
-                }
-
-                rows = rows.OrderBy(r => r.S("employeeCode"), StringComparer.Ordinal).ToList();
-                return Results.Json(new JsonObject
-                {
-                    ["year"] = targetYear,
-                    ["taxRegime"] = regime,
-                    ["count"] = rows.Count,
-                    ["totalGross"] = rows.Sum(r => r.Num("totalGross")).ToString(CultureInfo.InvariantCulture),
-                    ["totalTaxWithheld"] = rows.Sum(r => r.Num("totalTaxWithheld")).ToString(CultureInfo.InvariantCulture),
-                    ["totalAnnualTaxDue"] = rows.Sum(r => r.Num("annualTaxDue")).ToString(CultureInfo.InvariantCulture),
-                    ["totalDifference"] = rows.Sum(r => r.Num("taxDifference")).ToString(CultureInfo.InvariantCulture),
-                    ["rows"] = new JsonArray(rows.Select(r => (JsonNode)r).ToArray())
-                });
-            }
-        });
-
-        // Auto-generate monthly payroll directly from Employee Core (salary, contracts, attendance, leaves, overtime, KPI reviews, discipline, advances, dependents) + optional overrides.
+        // Auto-generate monthly payroll directly from Employee Core (salary, contracts, attendance, leaves, overtime, KPI reviews, discipline, advances) + optional overrides.
         app.MapPost("/api/payroll/generate", (HttpContext ctx, JsonObject input) =>
         {
             if (Role(ctx) != "admin") return Error("Chỉ quản trị viên được lập bảng lương tháng.", 403);
@@ -567,12 +482,9 @@ public static class HrExtensions
                     var bhtnEmp = insuranceApplies ? Math.Round(insSalary * 0.01m, 0, MidpointRounding.AwayFromZero) : 0m;
                     var insuranceEmployer = insuranceApplies ? Math.Round(insSalary * 0.215m, 0, MidpointRounding.AwayFromZero) : 0m;
 
-                    // 9. Tax dependents effective in this period & Vietnam PIT (2026 5-bracket 15.5M/6.2M or 2020 7-bracket 11M/4.4M)
-                    var dependentCount = snapshot.For("dependents", empId).Count(dep =>
-                        dep.S("isTaxDependent") == "Có"
-                        && (dep.D("deductionStart") == null || dep.D("deductionStart") <= monthEnd)
-                        && (dep.D("deductionEnd") == null || dep.D("deductionEnd") >= monthStart));
-                    var personalDeduction = Domain.PersonalDeduction(taxRegime) + dependentCount * Domain.DependentDeduction(taxRegime);
+                    // 9. Vietnam monthly PIT (2026 5-bracket 15.5M or 2020 7-bracket 11M personal deduction)
+                    var dependentCount = 0;
+                    var personalDeduction = Domain.PersonalDeduction(taxRegime);
                     var taxExemptIncome = Math.Min(grossSalary, otTaxExempt + lunchExempt);
                     var taxableIncome = Math.Max(0m, grossSalary - taxExemptIncome - bhxhEmp - bhytEmp - bhtnEmp - personalDeduction);
                     var pitTax = Domain.CalculateVietnamesePitTax(taxableIncome, taxRegime);

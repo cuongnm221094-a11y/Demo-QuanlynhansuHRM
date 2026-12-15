@@ -38,6 +38,11 @@ public partial class MainWindow:Window {
                 e.Handled = true;
                 await Guard(async () => { if (kind == "dashboard") await Load("employees"); await Edit(null); });
             }
+            else if (IsEnabled && role.Length > 0 && e.Key == Key.I && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                await Guard(OpenAiAssistant);
+            }
         };
 #if DEBUG
         if(Environment.GetEnvironmentVariable("BAOLAI_UI_TEST_TOKEN") is string testToken)Loaded+=async(_,_)=>{try{await RunUiPreview(testToken);}catch(Exception ex){File.WriteAllText((Environment.GetEnvironmentVariable("BAOLAI_UI_SNAPSHOT")??Path.Combine(AppContext.BaseDirectory,"preview"))+".error",ex.ToString());Close();}};
@@ -126,7 +131,6 @@ public partial class MainWindow:Window {
             "advances"=>new[]{"Tất cả"}.Concat(Schema.AdvanceStatuses),
             "discipline"=>new[]{"Tất cả","Khen thưởng","Kỷ luật / Sự cố"},
             "assets"=>new[]{"Tất cả"}.Concat(Schema.AssetStatuses),
-            "insurance"=>new[]{"Tất cả"}.Concat(Schema.InsuranceStatuses),
             "candidates"=>new[]{"Tất cả"}.Concat(Schema.CandidateStages),
             _=>new[]{"Tất cả"}
         };
@@ -141,8 +145,7 @@ public partial class MainWindow:Window {
             "salary"=>"Lịch sử điều chỉnh và các thành phần lương theo nhân viên.",
             "advances"=>"Quản lý đề nghị tạm ứng lương giữa kỳ; tự động khấu trừ khi lập Bảng lương và tất toán khi chốt kỳ lương.",
             "discipline"=>"Theo dõi khen thưởng, kỷ luật, quyết định và hồ sơ xử lý.",
-            "dependents"=>"Quản lý thân nhân, liên hệ khẩn cấp và người phụ thuộc giảm trừ gia cảnh thuế TNCN.",
-            "insurance"=>"Theo dõi báo tăng, báo giảm, điều chỉnh mức đóng và xuất bảng kê BHXH mẫu D02-LT.",
+            "dependents"=>"Quản lý thông tin người thân và liên hệ khẩn cấp của nhân viên.",
             "assets"=>"Theo dõi tài sản, công cụ cấp phát cho nhân sự và tự động đối chiếu thu hồi khi nghỉ việc.",
             "training"=>"Theo dõi đào tạo, chứng chỉ hành nghề, ngày hết hạn và cam kết làm việc sau đào tạo.",
             "reviews"=>"Theo dõi đánh giá thử việc, đánh giá tái ký hợp đồng, chấm điểm 360 (Tự ĐG / Quản lý) và % hoàn thành KPI liên thông bảng lương.",
@@ -199,7 +202,7 @@ public partial class MainWindow:Window {
         }
     }
     bool MatchesState(JsonObject row,string state,int warningDays)=>kind switch{
-        "employees" or "leaves" or "overtime" or "advances" or "assets" or "insurance"=>row["status"]?.ToString()==state,
+        "employees" or "leaves" or "overtime" or "advances" or "assets"=>row["status"]?.ToString()==state,
         "discipline"=>row["recordType"]?.ToString()==state,
         "candidates"=>row["stage"]?.ToString()==state,
         "dashboard"=>row["category"]?.ToString()==state,
@@ -213,8 +216,8 @@ public partial class MainWindow:Window {
         bool Contains(string value)=>CultureInfo.InvariantCulture.CompareInfo.IndexOf(value.Replace('đ','d').Replace('Đ','D'),query,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0;
     }
     JsonObject? Selected()=>table.SelectedItem is DataRowView r&&r["_index"] is int index&&index>=0&&index<rows.Count?rows[index]:null;
-    static bool IsEmployeeModule(string page)=>page is "contracts" or "statuses" or "leaves" or "overtime" or "salary" or "advances" or "discipline" or "dependents" or "insurance" or "assets" or "training" or "reviews" or "files";
-    static bool IsDirectSatelliteModule(string page)=>page is "dependents" or "insurance" or "assets" or "training" or "reviews";
+    static bool IsEmployeeModule(string page)=>page is "contracts" or "statuses" or "leaves" or "overtime" or "salary" or "advances" or "discipline" or "dependents" or "assets" or "training" or "reviews" or "files";
+    static bool IsDirectSatelliteModule(string page)=>page is "dependents" or "assets" or "training" or "reviews";
     async Task Edit(JsonObject? row){
         if(row!=null&&kind=="dashboard"){
             await OpenProfile(row["employeeId"]?.ToString()??"",row["targetKind"]?.ToString(),row["recordId"]?.ToString());return;
@@ -226,9 +229,8 @@ public partial class MainWindow:Window {
                     if(role=="viewer")throw new Exception("Tài khoản chỉ xem không thể thêm dữ liệu.");
                     var fresh=new JsonObject();
                     var todayStr=DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");
-                    if(kind=="dependents"){fresh["isEmergencyContact"]="Không";fresh["isTaxDependent"]="Có";}
+                    if(kind=="dependents"){fresh["isEmergencyContact"]="Có";}
                     else if(kind=="assets"){fresh["assignedDate"]=todayStr;fresh["status"]="Đang sử dụng";fresh["condition"]="Mới";}
-                    else if(kind=="insurance"){fresh["effectiveDate"]=todayStr;fresh["eventType"]="Báo tăng";fresh["status"]="Chờ thực hiện";}
                     else if(kind=="training"){fresh["startDate"]=todayStr;fresh["recordType"]="Chứng chỉ hành nghề";fresh["result"]="Đạt";}
                     else if(kind=="reviews"){fresh["reviewDate"]=todayStr;fresh["reviewType"]="Đánh giá định kỳ 6 tháng";fresh["period"]=$"Q{(DateTime.Today.Month+2)/3}/{DateTime.Today.Year}";fresh["kpiCompletion"]="100";}
                     var satDialog=new EditWindow(kind,fresh,employees,rules,false,async body=>{await Api("records/"+kind,HttpMethod.Post,body);}){Owner=this};
@@ -304,16 +306,6 @@ public partial class MainWindow:Window {
         await Task.Run(()=>DocumentTemplates.WriteOfferLetter(file.FileName,candidate,appName,docx));
         Process.Start(new ProcessStartInfo(file.FileName){UseShellExecute=true});
         MessageBox.Show(this,"Đã xuất Thư mời nhận việc (Offer Letter).",preferences.AppName,MessageBoxButton.OK,MessageBoxImage.Information);
-    }
-    async Task ExportInsuranceD02(){
-        if(kind!="insurance"||role=="viewer")return;
-        var data=table.ItemsSource is DataView view?view.Cast<DataRowView>().Select(r=>rows[(int)r["_index"]]).ToList():rows.ToList();
-        if(data.Count==0)throw new Exception("Chưa có hồ sơ bảo hiểm xã hội để xuất mẫu D02-LT.");
-        var file=new SaveFileDialog{Filter="Excel|*.xlsx",FileName=$"BHXH-D02-LT-{DateTime.Now:yyyyMMdd}.xlsx"};
-        if(file.ShowDialog()!=true)return;
-        var staffCopy=employees.ToList();
-        await Task.Run(()=>DossierExport.WriteInsuranceD02Report(file.FileName,data,staffCopy));
-        MessageBox.Show(this,$"Đã xuất bảng kê BHXH mẫu D02-LT ({data.Count:N0} hồ sơ).",preferences.AppName,MessageBoxButton.OK,MessageBoxImage.Information);
     }
     async Task Export()
     {

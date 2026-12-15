@@ -148,18 +148,18 @@ internal static class Ui {
             return ("#047857", "#ECFDF5");
         if (text.StartsWith("Sắp hết hạn", StringComparison.OrdinalIgnoreCase) || text.Contains("chờ", StringComparison.OrdinalIgnoreCase) || text.Contains("thử việc", StringComparison.OrdinalIgnoreCase) || text.StartsWith("Chưa", StringComparison.OrdinalIgnoreCase) || text.StartsWith("Tạm", StringComparison.OrdinalIgnoreCase) || text is "Đang sử dụng" or "Đang học" or "Nháp" or "Đã nộp cơ quan BH" or "Đề nghị nhận việc (Offer)" or "Phỏng vấn vòng 1" or "Phỏng vấn vòng 2" or "Đạt yêu cầu (C)" or "Được hoàn / bù trừ")
             return ("#B45309", "#FFFBEB");
-        if (text.Contains("hết hạn", StringComparison.OrdinalIgnoreCase) || text.Contains("quá hạn", StringComparison.OrdinalIgnoreCase) || text is "Đã nghỉ" or "Đã chấm dứt" or "Từ chối" or "Đã hủy" or "Cần sửa" or "Báo mất / Hư hỏng" or "Không đạt" or "Không đạt thử việc" or "Cần cải thiện (D)" or "Ứng viên từ chối" or "Báo giảm" or "Phải nộp thêm" || text.Contains("Kỷ luật") || text.Contains("chưa thu hồi") || text.Contains("Rủi ro"))
+        if (text.Contains("hết hạn", StringComparison.OrdinalIgnoreCase) || text.Contains("quá hạn", StringComparison.OrdinalIgnoreCase) || text is "Đã nghỉ" or "Đã chấm dứt" or "Từ chối" or "Đã hủy" or "Cần sửa" or "Báo mất / Hư hỏng" or "Không đạt" or "Không đạt thử việc" or "Cần cải thiện (D)" or "Ứng viên từ chối" || text.Contains("Kỷ luật") || text.Contains("chưa thu hồi") || text.Contains("Rủi ro"))
             return ("#DC2626", "#FEF2F2");
         return ("#2563EB", "#EBF3FF");
     }
 
     public static bool IsMoneyKey(string key) =>
-        key is "currentSalary" or "baseSalary" or "insuranceSalary" or "kpi" or "allowance" or "rewardAmount" or "value" or "cost" or "expectedSalary" or "offerSalary" or "bonus" or "deduction" or "grossSalary" or "bhxhEmployee" or "bhytEmployee" or "bhtnEmployee" or "insuranceEmployer" or "taxableIncome" or "pitTax" or "netSalary" or "amount" or "otPay" or "otTaxExempt" or "taxExemptIncome" or "actualKpi" or "personalDeduction" or "advanceDeduction" or "employerTotalCost" or "insuranceCap" or "lunchAllowanceExempt" or "totalGross" or "totalOtPay" or "totalTaxExempt" or "totalInsuranceEmployee" or "totalPersonalDeduction" or "annualAssessableIncome" or "annualTaxDue" or "totalTaxWithheld" or "taxDifference" or "totalNet";
+        key is "currentSalary" or "baseSalary" or "insuranceSalary" or "kpi" or "allowance" or "rewardAmount" or "value" or "cost" or "expectedSalary" or "offerSalary" or "bonus" or "deduction" or "grossSalary" or "bhxhEmployee" or "bhytEmployee" or "bhtnEmployee" or "insuranceEmployer" or "taxableIncome" or "pitTax" or "netSalary" or "amount" or "otPay" or "otTaxExempt" or "taxExemptIncome" or "actualKpi" or "personalDeduction" or "advanceDeduction" or "employerTotalCost" or "insuranceCap" or "lunchAllowanceExempt";
 
     public static string FormatValue(string key, string text) {
         if (IsMoneyKey(key) && decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount))
             return amount.ToString("#,0.############################", CultureInfo.GetCultureInfo("vi-VN"));
-        if ((key.EndsWith("Date", StringComparison.Ordinal) || key is "date" or "probationStart" or "probationEnd" or "deductionStart" or "deductionEnd") && DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        if ((key.EndsWith("Date", StringComparison.Ordinal) || key is "date" or "probationStart" or "probationEnd") && DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
             return date.ToString("dd/MM/yyyy");
         return text;
     }
@@ -167,7 +167,7 @@ internal static class Ui {
     public static DataGridColumn Column(Field field) {
         var binding = new Binding("[" + field.Key + "]");
         var width = new DataGridLength(field.Key is "name" or "employeeName" or "title" or "courseName" or "assetName" or "fullName" ? 2 : 1, DataGridLengthUnitType.Star);
-        if (field.Key is "status" or "state" or "category" or "caseStatus" or "signed" or "importState" or "recordType" or "stage" or "rating" or "result" or "eventType" or "isTaxDependent" or "settlementStatus") {
+        if (field.Key is "status" or "state" or "category" or "caseStatus" or "signed" or "importState" or "recordType" or "stage" or "rating" or "result" or "eventType" or "isEmergencyContact") {
             var badge = new FrameworkElementFactory(typeof(Border));
             badge.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));
             badge.SetValue(Border.PaddingProperty, new Thickness(9, 4, 10, 4));

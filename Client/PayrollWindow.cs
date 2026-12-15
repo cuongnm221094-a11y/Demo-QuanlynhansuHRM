@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 namespace BaoLai.Client;
 
-/// <summary>3-tab Payroll, Accounting Allocation (TT200/TT133), and Annual PIT Settlement (05-1/BK-QTT-TNCN) window modeled on MISA AMIS Tiền lương, EasyHRM, and FastHRM 3.0.</summary>
+/// <summary>2-tab Monthly Payroll (with VN BHXH & PIT deductions) and Department Accounting Allocation (TT200/TT133) window anchored on Employee Core.</summary>
 public sealed class PayrollWindow : Window
 {
     readonly string role, appName;
@@ -22,7 +22,7 @@ public sealed class PayrollWindow : Window
     // Tab 1: Monthly Payroll
     readonly TextBox periodBox = new() { Width = 98, Margin = new Thickness(0, 0, 8, 6), VerticalContentAlignment = VerticalAlignment.Center };
     readonly TextBox stdDaysBox = new() { Text = "26", Width = 54, Margin = new Thickness(0, 0, 8, 6), VerticalContentAlignment = VerticalAlignment.Center };
-    readonly ComboBox taxRegimeBox = new() { Width = 192, Margin = new Thickness(0, 0, 8, 6), ItemsSource = new[] { "2026 · 5 bậc (15,5tr / 6,2tr)", "2020 · 7 bậc (11tr / 4,4tr)" }, SelectedIndex = 0 };
+    readonly ComboBox taxRegimeBox = new() { Width = 192, Margin = new Thickness(0, 0, 8, 6), ItemsSource = new[] { "2026 · 5 bậc (giảm trừ 15,5tr)", "2020 · 7 bậc (giảm trừ 11tr)" }, SelectedIndex = 0 };
     readonly TextBlock feedback = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 6, 0, 0) };
     readonly TextBlock totals = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush(Ui.Ink), TextWrapping = TextWrapping.Wrap };
     readonly DataGrid grid = new() { RowHeight = 42 };
@@ -34,13 +34,6 @@ public sealed class PayrollWindow : Window
     readonly DataGrid allocGrid = new() { RowHeight = 42 };
     readonly TextBlock allocTotals = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush(Ui.Ink) };
     List<JsonObject> allocationRows = [];
-
-    // Tab 3: Annual PIT Settlement
-    readonly TextBox taxYearBox = new() { Width = 78, Margin = new Thickness(0, 0, 8, 6), VerticalContentAlignment = VerticalAlignment.Center };
-    readonly ComboBox annualRegimeBox = new() { Width = 192, Margin = new Thickness(0, 0, 8, 6), ItemsSource = new[] { "2026 · 5 bậc (15,5tr / 6,2tr)", "2020 · 7 bậc (11tr / 4,4tr)" }, SelectedIndex = 0 };
-    readonly DataGrid annualGrid = new() { RowHeight = 42 };
-    readonly TextBlock annualTotals = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush(Ui.Ink), TextWrapping = TextWrapping.Wrap };
-    JsonObject? annualReport;
 
     readonly TabControl tabs = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent };
     bool busy;
@@ -57,15 +50,14 @@ public sealed class PayrollWindow : Window
     {
         role = userRole; api = request; employees = staff; appName = brandName; this.openEmployee = openEmployee; this.openAttendance = openAttendance;
         Style = (Style)Application.Current.FindResource(typeof(Window));
-        Title = "Bảng lương, Phân bổ Kế toán & Quyết toán Thuế TNCN";
+        Title = "Bảng lương tháng & Phân bổ chi phí Kế toán";
         Width = 1360; Height = 850; MinWidth = 1020; MinHeight = 620;
         MaxWidth = SystemParameters.WorkArea.Width; MaxHeight = SystemParameters.WorkArea.Height;
         Background = Ui.Brush(Ui.Canvas); WindowStartupLocation = WindowStartupLocation.CenterOwner; Icon = Ui.AppIcon;
 
         periodBox.Text = string.IsNullOrWhiteSpace(initialPeriod) ? DateTime.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture) : initialPeriod.Trim();
-        taxYearBox.Text = periodBox.Text.Length >= 4 ? periodBox.Text[..4] : DateTime.Today.Year.ToString(CultureInfo.InvariantCulture);
         if (rules?["standardWorkDays"]?.ToString() is { Length: > 0 } sw) stdDaysBox.Text = sw;
-        if (rules?["taxRegime"]?.ToString() == "2020") { taxRegimeBox.SelectedIndex = 1; annualRegimeBox.SelectedIndex = 1; }
+        if (rules?["taxRegime"]?.ToString() == "2020") taxRegimeBox.SelectedIndex = 1;
 
         var root = new DockPanel { Background = Ui.Brush(Ui.Canvas) }; Content = root;
         var topBanner = new Border { Background = Brushes.White, BorderBrush = Ui.Brush(Ui.Line), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(22, 13, 22, 10), Effect = Ui.SoftShadow(10, 1, 0.04) };
@@ -75,23 +67,17 @@ public sealed class PayrollWindow : Window
         var modIcon = Ui.IconBadge("\uE8EF", "#D97706", "#FFFBEB", 40, 18, 11); modIcon.Margin = new Thickness(0, 0, 12, 0);
         DockPanel.SetDock(modIcon, Dock.Left); titleDock.Children.Add(modIcon);
         var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; titleDock.Children.Add(titleStack);
-        titleStack.Children.Add(Ui.Text($"{(string.IsNullOrWhiteSpace(appName) ? Ui.AppName : appName).ToUpperInvariant()}  /  BẢNG LƯƠNG · HẠCH TOÁN · QUYẾT TOÁN THUẾ TNCN", 10, "#D97706", true));
-        titleStack.Children.Add(Ui.Text("Bảng lương tháng, Phân bổ Kế toán & Quyết toán Thuế TNCN", 20, Ui.Ink, true));
+        titleStack.Children.Add(Ui.Text($"{(string.IsNullOrWhiteSpace(appName) ? Ui.AppName : appName).ToUpperInvariant()}  /  BẢNG LƯƠNG THÁNG & PHÂN BỔ KẾ TOÁN", 10, "#D97706", true));
+        titleStack.Children.Add(Ui.Text("Bảng lương tháng & Phân bổ chi phí Kế toán", 20, Ui.Ink, true));
         titleStack.Children.Add(new TextBlock
         {
-            Text = "Liên thông từ Hồ sơ nhân sự gốc: Chấm công, Nghỉ phép, Tăng ca OT (miễn thuế phần chênh lệch), % KPI, Tạm ứng, BHXH và Thuế TNCN (Luật 2026 5 bậc 15,5tr/6,2tr hoặc 2020 7 bậc).",
+            Text = "Liên thông từ Hồ sơ nhân sự gốc: Chấm công, Nghỉ phép, Tăng ca OT (miễn thuế phần chênh lệch), % KPI, Tạm ứng, khấu trừ BHXH & Thuế TNCN tháng để tính Thực lĩnh.",
             Foreground = Ui.Brush(Ui.Muted), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
         });
         head.Children.Add(feedback);
 
         tabs.Items.Add(new TabItem { Header = "1. Bảng lương tháng & Phiếu lương", Content = BuildPayrollTab(), Padding = new Thickness(14, 9, 14, 9), FontSize = 12.5 });
         tabs.Items.Add(new TabItem { Header = "2. Phân bổ chi phí & Hạch toán Kế toán", Content = BuildAllocationTab(), Padding = new Thickness(14, 9, 14, 9), FontSize = 12.5 });
-        tabs.Items.Add(new TabItem { Header = "3. Quyết toán Thuế TNCN năm (05/QTT)", Content = BuildAnnualTaxTab(), Padding = new Thickness(14, 9, 14, 9), FontSize = 12.5 });
-        tabs.SelectionChanged += async (_, e) =>
-        {
-            if (e.Source == tabs && tabs.SelectedIndex == 2 && annualReport == null)
-                await Guard(ReloadAnnualTax);
-        };
         var bodyWrap = new Border { Margin = new Thickness(18, 10, 18, 16), Child = tabs };
         root.Children.Add(bodyWrap);
     }
@@ -136,7 +122,6 @@ public sealed class PayrollWindow : Window
             new("bhxhEmployee", "BHXH (8%)", "money"),
             new("bhytEmployee", "BHYT (1.5%)", "money"),
             new("bhtnEmployee", "BHTN (1%)", "money"),
-            new("dependentCount", "NPT"),
             new("pitTax", "Thuế TNCN", "money"),
             new("advanceDeduction", "Tạm ứng", "money"),
             new("deduction", "Khấu trừ", "money"),
@@ -184,39 +169,6 @@ public sealed class PayrollWindow : Window
         };
         foreach (var col in cols) allocGrid.Columns.Add(Ui.Column(col));
         dock.Children.Add(Ui.Card(allocGrid, new Thickness(10)));
-        return dock;
-    }
-
-    UIElement BuildAnnualTaxTab()
-    {
-        var dock = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var controls = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 10) };
-        DockPanel.SetDock(controls, Dock.Top); dock.Children.Add(controls);
-        controls.Children.Add(Label("Năm quyết toán")); controls.Children.Add(taxYearBox);
-        controls.Children.Add(Label("Biểu thuế năm")); controls.Children.Add(annualRegimeBox);
-        controls.Children.Add(Action("Tổng hợp quyết toán năm", ReloadAnnualTax, primary: true));
-        controls.Children.Add(Action("Xuất Bảng kê 05-1/BK-QTT-TNCN (.xlsx)", ExportAnnualTaxExcel));
-
-        var foot = new Border { Margin = new Thickness(0, 12, 0, 0), Child = annualTotals }; DockPanel.SetDock(foot, Dock.Bottom); dock.Children.Add(foot);
-
-        var cols = new Field[]
-        {
-            new("employeeName", "Nhân viên"),
-            new("taxCode", "Mã số thuế"),
-            new("monthsCount", "Số tháng"),
-            new("dependentMonths", "Tháng NPT"),
-            new("totalGross", "Tổng TN (Gross)", "money"),
-            new("totalTaxExempt", "TN miễn thuế", "money"),
-            new("totalInsuranceEmployee", "BH bắt buộc", "money"),
-            new("totalPersonalDeduction", "Giảm trừ GC", "money"),
-            new("annualAssessableIncome", "TN tính thuế", "money"),
-            new("annualTaxDue", "Thuế phải nộp", "money"),
-            new("totalTaxWithheld", "Đã khấu trừ", "money"),
-            new("taxDifference", "Chênh lệch", "money"),
-            new("settlementStatus", "Kết quả")
-        };
-        foreach (var col in cols) annualGrid.Columns.Add(Ui.Column(col));
-        dock.Children.Add(Ui.Card(annualGrid, new Thickness(10)));
         return dock;
     }
 
@@ -298,7 +250,7 @@ public sealed class PayrollWindow : Window
         var period = periodBox.Text.Trim();
         rows = (await api("payroll?period=" + Uri.EscapeDataString(period), null, null)).AsArray().OfType<JsonObject>().ToList();
         var dt = new DataTable(); dt.Columns.Add("_id");
-        var keys = new[] { "employeeName", "department", "workedDays", "kpiPercent", "otPay", "grossSalary", "bhxhEmployee", "bhytEmployee", "bhtnEmployee", "dependentCount", "pitTax", "advanceDeduction", "deduction", "netSalary", "employerTotalCost", "status" };
+        var keys = new[] { "employeeName", "department", "workedDays", "kpiPercent", "otPay", "grossSalary", "bhxhEmployee", "bhytEmployee", "bhtnEmployee", "pitTax", "advanceDeduction", "deduction", "netSalary", "employerTotalCost", "status" };
         foreach (var k in keys) dt.Columns.Add(k);
         foreach (var r in rows) dt.Rows.Add(new object[] { S(r, "id") }.Concat(keys.Select(k => (object)S(r, k))).ToArray());
         grid.ItemsSource = dt.DefaultView;
@@ -315,23 +267,6 @@ public sealed class PayrollWindow : Window
         RefreshAllocation();
         if (attendanceLabel != "") Show($"Đang gắn dữ liệu chấm công: {attendanceLabel}. Bấm “Tính lương tự động” để áp dụng.");
         else Show(rows.Count == 0 ? $"Chưa có bảng lương kỳ {period}. Quản trị viên có thể bấm “Tính lương tự động”." : $"Đã tải {rows.Count} dòng bảng lương kỳ {period}. Nhấp đúp dòng để mở hồ sơ nhân viên.");
-    }
-
-    public async Task ReloadAnnualTax()
-    {
-        var year = taxYearBox.Text.Trim();
-        var regime = SelectedTaxRegime(annualRegimeBox);
-        annualReport = (await api($"payroll/annual-tax?year={Uri.EscapeDataString(year)}&taxRegime={Uri.EscapeDataString(regime)}", null, null)).AsObject();
-        var list = (annualReport["rows"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-        var dt = new DataTable();
-        var keys = new[] { "employeeName", "taxCode", "monthsCount", "dependentMonths", "totalGross", "totalTaxExempt", "totalInsuranceEmployee", "totalPersonalDeduction", "annualAssessableIncome", "annualTaxDue", "totalTaxWithheld", "taxDifference", "settlementStatus" };
-        foreach (var k in keys) dt.Columns.Add(k);
-        foreach (var r in list) dt.Rows.Add(keys.Select(k => (object)S(r, k)).ToArray());
-        annualGrid.ItemsSource = dt.DefaultView;
-
-        annualTotals.Text = list.Count == 0
-            ? $"Năm {year}: Chưa có bảng lương nào được lập trong năm này."
-            : $"Quyết toán năm {year} (Biểu {regime}) · {list.Count} cá nhân · Tổng Gross: {Ui.FormatValue("totalGross", S(annualReport, "totalGross"))} đ · Thuế phải nộp: {Ui.FormatValue("annualTaxDue", S(annualReport, "totalAnnualTaxDue"))} đ · Đã khấu trừ: {Ui.FormatValue("totalTaxWithheld", S(annualReport, "totalTaxWithheld"))} đ · Chênh lệch: {Ui.FormatValue("taxDifference", S(annualReport, "totalDifference"))} đ";
     }
 
     Task DownloadAttendanceTemplate()
@@ -364,7 +299,6 @@ public sealed class PayrollWindow : Window
         var payload = new JsonObject { ["period"] = period, ["standardDays"] = std, ["taxRegime"] = regime };
         if (importedAttendance != null) payload["attendance"] = importedAttendance.DeepClone();
         var res = (await api("payroll/generate", HttpMethod.Post, payload)).AsObject();
-        annualReport = null;
         await Reload();
         Show($"Đã tổng hợp xong bảng lương kỳ {period} (Biểu thuế {regime}) cho {res["count"]} nhân sự từ Hồ sơ gốc, Chấm công, OT, KPI & Tạm ứng.");
     }
@@ -413,7 +347,7 @@ public sealed class PayrollWindow : Window
             new("bonus", "Thưởng", "money"), new("grossSalary", "Tổng TN (Gross)", "money"),
             new("insuranceSalary", "Lương đóng BH", "money"), new("bhxhEmployee", "BHXH NLĐ", "money"), new("bhytEmployee", "BHYT NLĐ", "money"),
             new("bhtnEmployee", "BHTN NLĐ", "money"), new("insuranceEmployer", "BH DN đóng (21.5%)", "money"), new("employerTotalCost", "Tổng chi phí DN", "money"),
-            new("dependentCount", "Số NPT"), new("personalDeduction", "Giảm trừ gia cảnh", "money"), new("taxExemptIncome", "TN miễn thuế", "money"),
+            new("personalDeduction", "Giảm trừ bản thân", "money"), new("taxExemptIncome", "TN miễn thuế", "money"),
             new("taxableIncome", "TN tính thuế", "money"), new("pitTax", "Thuế TNCN", "money"),
             new("advanceDeduction", "Tạm ứng", "money"), new("deduction", "Khấu trừ khác", "money"), new("netSalary", "Thực lĩnh (Net)", "money"), new("status", "Trạng thái")
         };
@@ -453,17 +387,6 @@ public sealed class PayrollWindow : Window
         if (dlg.ShowDialog(this) != true) return Task.CompletedTask;
         DossierExport.WritePayrollAllocationReport(dlg.FileName, periodBox.Text.Trim(), allocationRows);
         Show($"Đã xuất bảng phân bổ chi phí lương kế toán ({allocationRows.Count} phòng ban).");
-        return Task.CompletedTask;
-    }
-
-    Task ExportAnnualTaxExcel()
-    {
-        if (annualReport == null) throw new Exception("Bấm “Tổng hợp quyết toán năm” trước khi xuất Excel.");
-        var year = S(annualReport, "year");
-        var dlg = new SaveFileDialog { Filter = "Excel|*.xlsx", FileName = $"Quyet-toan-TNCN-05-1-{year}.xlsx" };
-        if (dlg.ShowDialog(this) != true) return Task.CompletedTask;
-        DossierExport.WriteAnnualTaxSettlementReport(dlg.FileName, annualReport);
-        Show($"Đã xuất Bảng kê Quyết toán Thuế TNCN năm {year} (Mẫu 05-1/BK-QTT-TNCN).");
         return Task.CompletedTask;
     }
 }

@@ -161,15 +161,14 @@ request(admin, 'workflows', 'POST', {
   data: { number: 'GS-V4-001', type: 'Không xác định thời hạn', signed: 'Đã ký', signedDate: '2025-01-01', startDate: '2025-01-01', department: department.name, position: position.name, insuranceSalary: '20000000', syncWork: 'Có', syncSalary: 'Có', currentSalary: '30000000', baseSalary: '20000000', kpi: '6000000', allowance: '4000000' }
 });
 
-// Add dependent, insurance, training (expiring), review, asset directly to store (validated by Domain)
+// Add family contact, training (expiring), review, asset directly to store (validated by Domain)
 const putValidated = (kind, obj) => {
   const row = { id: crypto.randomUUID(), kind, version: 1, updatedAt: ctx.nowIso(), ...obj };
   eq(ctx.Domain.validate(kind, row, db, row.id), null);
   db.put(row);
   return row;
 };
-putValidated('dependents', { employeeId: v4Emp.id, fullName: 'Con Phụ Thuộc', relationship: 'Con', isTaxDependent: 'Có', deductionStart: '2025-01-01', deductionEnd: '2026-12-20' });
-putValidated('insurance', { employeeId: v4Emp.id, eventType: 'Báo tăng', effectiveDate: '2026-12-01', insuranceSalary: '20000000', status: 'Chờ thực hiện' });
+putValidated('dependents', { employeeId: v4Emp.id, fullName: 'Người Thân Khẩn Cấp', relationship: 'Con', phone: '0909123456', isEmergencyContact: 'Có' });
 putValidated('training', { employeeId: v4Emp.id, courseName: 'Chứng chỉ ATLĐ', recordType: 'Chứng chỉ hành nghề', startDate: '2025-01-01', expiryDate: '2026-12-15', result: 'Đạt' });
 putValidated('reviews', { employeeId: v4Emp.id, reviewType: 'Đánh giá định kỳ 6 tháng', period: 'H2/2026', reviewDate: '2026-12-01', score: '95', rating: 'Xuất sắc' });
 putValidated('assets', { employeeId: v4Emp.id, assetCode: 'TS-GS-01', assetName: 'MacBook Pro', assignedDate: '2025-06-01', status: 'Đang sử dụng', value: '40000000' });
@@ -212,8 +211,8 @@ eq(empPay.workedDays, '22'); eq(empPay.paidLeaveDays, '2'); eq(empPay.unpaidLeav
 const expectedGross = Math.round(30000000 * (24 / 26) + 2000000);
 eq(empPay.grossSalary, String(expectedGross));
 eq(empPay.bhxhEmployee, '1600000'); eq(empPay.bhytEmployee, '300000'); eq(empPay.bhtnEmployee, '200000'); eq(empPay.insuranceEmployer, '4300000');
-eq(empPay.dependentCount, 1);
-const expectedTaxable = Math.max(0, expectedGross - 2100000 - (15500000 + 6200000));
+eq(empPay.dependentCount, 0);
+const expectedTaxable = Math.max(0, expectedGross - 2100000 - 15500000);
 const expectedPit = ctx.Domain.pitTax(expectedTaxable, '2026');
 eq(empPay.taxRegime, '2026');
 eq(empPay.pitTax, String(expectedPit));
@@ -233,9 +232,9 @@ request(admin, 'payroll/generate', 'POST', { period: '2026-12' }, 409);
 const activeDash = request(admin, 'workspace');
 const activeCats = new Set(activeDash.tasks.map(t => t.category));
 yes(activeCats.has('CCCD sắp hết hạn'));
-yes(activeCats.has('BHXH cần xử lý'));
-yes(activeCats.has('Phụ thuộc sắp hết hạn'));
 yes(activeCats.has('Chứng chỉ sắp hết hạn'));
+yes(!activeCats.has('BHXH cần xử lý'));
+yes(!activeCats.has('Phụ thuộc sắp hết hạn'));
 
 // Resignation with unreturned asset -> 5 offboarding tasks + offboarding alerts
 request(admin, 'workflows', 'POST', {
@@ -246,9 +245,10 @@ const v4Dossier = request(admin, `employees/${v4Emp.id}/dossier`);
 const v4OffTasks = v4Dossier.tasks.filter(t => t.type === 'offboarding');
 eq(v4OffTasks.length, 5);
 yes(v4OffTasks.some(t => t.title.includes('Thu hồi tài sản') && t.title.includes('TS-GS-01')));
+eq(v4Dossier.insurance, undefined);
 const v4Dash = request(admin, 'workspace');
 const v4Cats = new Set(v4Dash.tasks.map(t => t.category));
-yes(v4Cats.has('Tài sản chưa thu hồi')); yes(v4Cats.has('Cần báo giảm BHXH'));
+yes(v4Cats.has('Tài sản chưa thu hồi')); yes(!v4Cats.has('Cần báo giảm BHXH'));
 // Viewer dossier & employee snapshot omit sensitive v4/v5 fields
 const v4ViewerDossier = request(viewer, `employees/${v4Emp.id}/dossier`);
 eq(v4ViewerDossier.dependents, undefined); eq(v4ViewerDossier.leaves, undefined); eq(v4ViewerDossier.attendance, undefined);
@@ -257,20 +257,20 @@ eq(v4ViewerDossier.insurance, undefined); eq(v4ViewerDossier.training, undefined
 eq(v4ViewerDossier.employee.profileCompleteness, undefined); eq(v4ViewerDossier.employee.annualLeaveQuota, undefined);
 eq(v4ViewerDossier.employee.monthOvertimeHours, undefined); eq(v4ViewerDossier.employee.pendingAdvanceAmount, undefined);
 
-// ---- v5.0 Google Apps Script parity checks (AMIS / EasyHRM / FastHRM) ----
+// ---- v5.0 Google Apps Script parity checks ----
 // 1. Candidate conversion with offerSalary creates initial salary
 const offerCand = putValidated('candidates', { fullName: 'Trần Offer GS', department: department.name, position: position.name, appliedDate: '2026-11-01', stage: 'Đề nghị nhận việc', offerSalary: '20000000' });
 const offerConv = request(hr, `candidates/${offerCand.id}/convert`, 'POST', { code: 'V5OFFER', joinDate: '2026-11-01', status: 'Thử việc' });
 const offerDos = request(admin, `employees/${offerConv.employee.id}/dossier`);
 eq(offerDos.salary.length, 1); eq(offerDos.salary[0].currentSalary, '20000000');
 
-// 2. High-earner for 2026-11: OT 150%/200%, 60h cap, Advance ceiling & auto-settlement, KPI 120%, Insurance cap 46.8M, Tax 2026 vs 2020, Annual PIT 05/QTT
+// 2. High-earner for 2026-11: OT 150%/200%, 60h cap, Advance ceiling & auto-settlement, KPI 120%, Insurance cap 46.8M, Tax 2026 vs 2020
 const v5Emp = employee('V5EMP', { name: 'Phạm Lương Cao', status: 'Đang làm', department: department.name, position: position.name, joinDate: '2021-01-01', taxCode: '8099887766' });
 request(admin, 'workflows', 'POST', {
   operation: 'contract', requestId: crypto.randomUUID(), employeeId: v5Emp.id, expectedEmployeeVersion: db.record(v5Emp.id).version,
   data: { number: 'GS-V5-01', type: 'Không xác định thời hạn', signed: 'Đã ký', signedDate: '2024-01-01', startDate: '2024-01-01', department: department.name, position: position.name, insuranceSalary: '50000000', syncWork: 'Có', syncSalary: 'Có', currentSalary: '60000000', baseSalary: '50000000', kpi: '8000000', allowance: '2000000' }
 });
-putValidated('dependents', { employeeId: v5Emp.id, fullName: 'Con V5', relationship: 'Con', isTaxDependent: 'Có', deductionStart: '2024-01-01' });
+putValidated('dependents', { employeeId: v5Emp.id, fullName: 'Người Thân V5', relationship: 'Con', isEmergencyContact: 'Có' });
 putValidated('reviews', { employeeId: v5Emp.id, reviewType: 'Đánh giá định kỳ 6 tháng', period: '2026-11', payrollPeriod: '2026-11', reviewDate: '2026-11-28', selfScore: '90', managerScore: '95', score: '93.5', kpiCompletion: '120', rating: 'Xuất sắc' });
 
 // Overtime proposal + approval + 60h cap rejection
@@ -320,10 +320,4 @@ request(admin, 'payroll/lock', 'POST', { period: '2026-11', status: 'Đã chốt
 const advAfter = db.records('advances').find(a => a.employeeId === v5Emp.id);
 eq(advAfter.status, 'Đã khấu trừ');
 
-// Annual PIT Settlement 05-1/BK-QTT-TNCN + viewer 403
-request(viewer, 'payroll/annual-tax?year=2026', 'GET', {}, 403);
-const annualTax = request(admin, 'payroll/annual-tax?year=2026&taxRegime=2026');
-const v5Annual = annualTax.rows.find(r => r.employeeId === v5Emp.id);
-eq(v5Annual.monthsCount, 1); eq(v5Annual.annualTaxDue, '0'); eq(v5Annual.settlementStatus, 'Được hoàn / bù trừ');
-
-console.log(`${checks} Google organization, checklist, approval, ownership, linkage and v4.0/v5.0 Employee-Core checks passed (synthetic in-memory data).`);
+console.log(`${checks} Google organization, checklist, approval, ownership, linkage and Employee-Core checks passed (synthetic in-memory data).`);

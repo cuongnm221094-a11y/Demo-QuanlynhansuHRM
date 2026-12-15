@@ -264,8 +264,7 @@ internal static class Program {
             ["operation"]="leaveRequest",["requestId"]=Guid.NewGuid().ToString(),["employeeId"]=empId,["expectedEmployeeVersion"]=dossierNow["employee"]!["version"]!.DeepClone(),
             ["data"]=new JsonObject{["leaveType"]="Phép năm",["startDate"]=monthStart,["endDate"]=monthStart,["days"]="1",["paid"]="Có",["reason"]="Nghỉ thử WPF"}
         });
-        await Api("records/dependents",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["fullName"]="Nguyễn Con Nhỏ",["relationship"]="Con",["isTaxDependent"]="Có",["deductionStart"]="2025-01-01"});
-        await Api("records/insurance",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["eventType"]="Báo tăng",["effectiveDate"]=monthStart,["insuranceSalary"]="18000000",["status"]="Hoàn tất"});
+        await Api("records/dependents",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["fullName"]="Nguyễn Con Nhỏ",["relationship"]="Con",["phone"]="0909123456",["isEmergencyContact"]="Có"});
         await Api("records/assets",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["assetCode"]="TS-WIN-001",["assetName"]="Laptop Dell Latitude",["assignedDate"]=monthStart,["status"]="Đang sử dụng",["value"]="28000000"});
         await Api("records/training",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["courseName"]="An toàn thông tin",["recordType"]="Chứng chỉ hành nghề",["startDate"]=monthStart,["expiryDate"]="2028-01-01",["result"]="Đạt"});
         await Api("records/reviews",HttpMethod.Post,new JsonObject{["employeeId"]=empId,["reviewType"]="Đánh giá định kỳ 6 tháng",["period"]=period,["payrollPeriod"]=period,["reviewDate"]=today,["selfScore"]="88",["managerScore"]="92",["score"]="90.8",["kpiCompletion"]="110",["rating"]="Xuất sắc"});
@@ -311,7 +310,7 @@ internal static class Program {
         await profile.Reload();
         var grids=Field<Dictionary<string,DataGrid>>(profile,"grids");
         Check(grids.Count==0,"v5 profile keeps all satellite tabs lazy before selection");
-        foreach(var tab in new[]{"attendance","leaves","overtime","advances","dependents","insurance","assets","training","reviews"}){
+        foreach(var tab in new[]{"attendance","leaves","overtime","advances","dependents","assets","training","reviews"}){
             profile.SelectSection(tab);
             Check(grids.ContainsKey(tab)&&((DataView)grids[tab].ItemsSource).Count>=1,$"profile renders live offline data in {tab} tab");
         }
@@ -325,7 +324,7 @@ internal static class Program {
         Check(orgChartTree.Items.Count>=1&&reportingTree.Items.Count>=1,"OrganizationWindow renders both department and reporting Org Chart trees");
         orgWindow.Close();
 
-        // 5. Real 3-tab WPF PayrollWindow (Monthly Payroll + Department Allocation + Annual PIT 05/QTT)
+        // 5. Real 2-tab WPF PayrollWindow (Monthly Payroll + Department Accounting Allocation)
         var payrollWindow=new PayrollWindow("admin",Api,staff,"Demo Quản lý nhân sự");
         Set(payrollWindow,"importedAttendance",parsedAtt);
         await Call(payrollWindow,"GeneratePayroll");
@@ -334,16 +333,12 @@ internal static class Program {
         var allocGrid=Field<DataGrid>(payrollWindow,"allocGrid");
         Check(((DataView)payGrid.ItemsSource).Count>=3&&payTotals.Text.Contains("Thực lĩnh"),"PayrollWindow generates and displays live monthly payroll rows and totals");
         Check(((DataView)allocGrid.ItemsSource).Count>=1,"PayrollWindow Tab 2 renders department accounting cost allocation");
-        await payrollWindow.ReloadAnnualTax();
-        var annualGrid=Field<DataGrid>(payrollWindow,"annualGrid");
-        var annualReport=Field<JsonObject?>(payrollWindow,"annualReport");
-        Check(annualReport!=null&&((DataView)annualGrid.ItemsSource).Count>=1,"PayrollWindow Tab 3 renders annual PIT settlement 05-1/BK-QTT-TNCN");
         var payRows=Field<List<JsonObject>>(payrollWindow,"rows");
         var allocRows=Field<List<JsonObject>>(payrollWindow,"allocationRows");
         var empPayRow=payRows.First(r=>r["employeeId"]!.ToString()==empId);
         payrollWindow.Close();
 
-        // 6. Real OpenXML .docx & HTML template generation + v5 reports (Offer Letter, Batch Payslips, D02-LT, Allocation, Annual PIT, 10-sheet Summary)
+        // 6. Real OpenXML .docx & HTML template generation + reports (Offer Letter, Batch Payslips, Allocation, 10-sheet Summary)
         var fullDossier=(await Api("employees/"+empId+"/dossier")).AsObject();
         var empObj=fullDossier["employee"]!.AsObject();
         var contractObj=fullDossier["contracts"]![0]!.AsObject();
@@ -389,24 +384,9 @@ internal static class Program {
         var batchText=WebUtility.HtmlDecode(File.ReadAllText(batchSlipsHtml));
         Check(batchText.Contains("Nguyễn Nhân Sự")&&batchText.Contains("Lê Ứng Viên WPF"),"batch payslips HTML includes all employees on paginated A4 cards");
 
-        var d02Xlsx=Path.Combine(folder,"bhxh-d02-lt.xlsx");
-        var insRows=(await Api("records/insurance")).AsArray().OfType<JsonObject>().ToList();
-        DossierExport.WriteInsuranceD02Report(d02Xlsx,insRows,staff);
-        using(var zip=ZipFile.OpenRead(d02Xlsx)){
-            using var wbStream=zip.GetEntry("xl/workbook.xml")!.Open();
-            Check(XDocument.Load(wbStream).ToString().Contains("Danh sách D02-LT",StringComparison.Ordinal),"BHXH D02-LT Excel workbook contains D02-LT sheet");
-        }
-
         var allocXlsx=Path.Combine(folder,"phan-bo-luong.xlsx");
         DossierExport.WritePayrollAllocationReport(allocXlsx,period,allocRows);
         Check(File.Exists(allocXlsx),"payroll department accounting allocation Excel exports cleanly");
-
-        var annualXlsx=Path.Combine(folder,"quyet-toan-thue.xlsx");
-        DossierExport.WriteAnnualTaxSettlementReport(annualXlsx,annualReport!);
-        using(var zip=ZipFile.OpenRead(annualXlsx)){
-            using var wbStream=zip.GetEntry("xl/workbook.xml")!.Open();
-            Check(XDocument.Load(wbStream).ToString().Contains("05-1 BK-QTT-TNCN",StringComparison.Ordinal),"annual PIT Excel exports 05-1/BK-QTT-TNCN sheet");
-        }
 
         var summaryXlsx=Path.Combine(folder,"bao-cao-tong-hop-10-sheet.xlsx");
         var dashNow=(await Api("workspace")).AsObject();
@@ -426,12 +406,38 @@ internal static class Program {
         using(var zip=ZipFile.OpenRead(dossierXlsx)){
             using var wbStream=zip.GetEntry("xl/workbook.xml")!.Open();
             var wbXml=XDocument.Load(wbStream).ToString();
-            foreach(var sheetName in new[]{"Chấm công","Nghỉ phép","Tăng ca OT","Tạm ứng","Người thân","Bảo hiểm xã hội","Tài sản","Đào tạo Chứng chỉ","Đánh giá"})
+            foreach(var sheetName in new[]{"Chấm công","Nghỉ phép","Tăng ca OT","Tạm ứng","Người thân","Tài sản","Đào tạo Chứng chỉ","Đánh giá"})
                 Check(wbXml.Contains(sheetName,StringComparison.Ordinal),$"full dossier Excel includes {sheetName} sheet");
         }
         var dossierText=WebUtility.HtmlDecode(File.ReadAllText(dossierHtml));
         Check(dossierText.Contains("Laptop Dell Latitude")&&dossierText.Contains("Nguyễn Con Nhỏ")&&dossierText.Contains("Tăng ca thử WPF"),
             "printable HTML dossier includes v4.0/v5.0 satellite sections");
+
+        // 7. Real Windows DPAPI AiSettingsStore + WPF AiChatWindow end-to-end test (Gemini mock)
+        var aiFolder=Path.Combine(folder,"ai-test");
+        Directory.CreateDirectory(aiFolder);
+        var aiStore=new AiSettingsStore(aiFolder);
+        aiStore.UpdateProvider(AiProvider.Gemini,"gemini-3.8-flash","AIza-win-dpapi-secret-999","https://generativelanguage.googleapis.com/v1beta",includeHrmContext:true);
+        var rawAiJson=File.ReadAllText(Path.Combine(aiFolder,"ai-assistant.json"));
+        Check(!rawAiJson.Contains("AIza-win-dpapi-secret-999",StringComparison.Ordinal),"AiSettingsStore encrypts API key via Windows DPAPI on disk");
+        var aiReloaded=new AiSettingsStore(aiFolder);
+        Check(aiReloaded.GetConfig(AiProvider.Gemini).ApiKey=="AIza-win-dpapi-secret-999","AiSettingsStore decrypts API key via Windows DPAPI");
+
+        using var mockAiSvc=new AiAssistantService(new HttpClient(new AiMockHandler()));
+        var aiWindow=new AiChatWindow("admin","admin","Demo Quản lý nhân sự",aiFolder,dashNow,staff,"Tổng quan điều hành",mockAiSvc);
+        await aiWindow.SendPromptAsync("Tóm tắt tình hình nhân sự hiện tại");
+        var aiHistory=Field<List<AiChatMessage>>(aiWindow,"history");
+        var aiPanel=Field<StackPanel>(aiWindow,"messagesPanel");
+        Check(aiHistory.Count==2&&aiHistory[1].Content.Contains("Phản hồi thử WPF từ Gemini",StringComparison.Ordinal)&&aiPanel.Children.Count>=2,
+            "AiChatWindow sends prompt with HRM context and renders assistant bubble");
+        aiWindow.Close();
+    }
+
+    sealed class AiMockHandler : HttpMessageHandler {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){
+                Content=new StringContent("""{"candidates":[{"content":{"parts":[{"text":"Phản hồi thử WPF từ Gemini: dữ liệu nhân sự hoạt động ổn định."}]},"finishReason":"STOP"}]}""",Encoding.UTF8,"application/json")
+            });
     }
 
     static async Task CheckEmployeeImport(string folder){

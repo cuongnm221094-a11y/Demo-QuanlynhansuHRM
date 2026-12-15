@@ -60,10 +60,6 @@ var Workspace = (function () {
     e.managerName = mgr && s(mgr, 'kind') === 'employees' ? s(mgr, 'code') + ' — ' + s(mgr, 'name') : '';
 
     var nowDate = today(), currentYear = nowDate.slice(0, 4), currentPeriod = nowDate.slice(0, 7);
-    var deps = index && index.dependents ? (index.dependents[id] || []) : db.records('dependents').filter(function (x) { return s(x, 'employeeId') === id; });
-    e.dependentCount = deps.filter(function (d) {
-      return s(d, 'isTaxDependent') === 'Có' && (!Domain.d(d, 'deductionStart') || d.deductionStart <= nowDate) && (!Domain.d(d, 'deductionEnd') || d.deductionEnd >= nowDate);
-    }).length;
 
     var quota = Domain.annualLeaveQuota(Domain.d(e, 'joinDate'), s(e, 'status'), nowDate), used = 0;
     var empLeaves = index && index.leaves ? (index.leaves[id] || []) : db.records('leaves').filter(function (x) { return s(x, 'employeeId') === id; });
@@ -100,9 +96,6 @@ var Workspace = (function () {
     var empAssets = index && index.assets ? (index.assets[id] || []) : db.records('assets').filter(function (x) { return s(x, 'employeeId') === id; });
     e.unreturnedAssetsCount = empAssets.filter(function (a) { var st = s(a, 'status'); return !st || st === 'Đang sử dụng'; }).length;
 
-    var latestIns = forEmployee(db, 'insurance', id, index)[0];
-    e.activeInsuranceStatus = latestIns ? s(latestIns, 'eventType') + ' (' + (s(latestIns, 'status') || 'Chờ thực hiện') + ')' : 'Chưa khai báo';
-
     var empFiles = index && index.files ? (index.files[id] || []) : db.records('files').filter(function (x) { return s(x, 'employeeId') === id; });
     var checks = [
       [!!s(e, 'department'), 'Phòng ban'], [!!s(e, 'position'), 'Vị trí'], [!!s(e, 'joinDate'), 'Ngày vào làm'],
@@ -129,7 +122,6 @@ var Workspace = (function () {
       : tk === 'advances' ? 'Tạm ứng ' + s(target, 'deductPeriod')
       : tk === 'attendance' ? 'Chấm công ' + s(target, 'period')
       : tk === 'assets' ? 'Tài sản ' + s(target, 'assetCode')
-      : tk === 'insurance' ? 'BHXH ' + s(target, 'effectiveDate')
       : tk === 'training' ? 'Đào tạo ' + s(target, 'courseName')
       : tk === 'reviews' ? 'Đánh giá ' + s(target, 'period')
       : 'Công tác ' + s(target, 'effectiveDate');
@@ -150,7 +142,7 @@ var Workspace = (function () {
     var index = createIndex(db);
     var result = { employee: Domain.safe(employee(db, raw, index), privileged) }, timeline = [];
     var sections = privileged
-      ? ['contracts', 'statuses', 'salary', 'discipline', 'files', 'dependents', 'leaves', 'attendance', 'overtime', 'advances', 'assets', 'insurance', 'training', 'reviews']
+      ? ['contracts', 'statuses', 'salary', 'discipline', 'files', 'dependents', 'leaves', 'attendance', 'overtime', 'advances', 'assets', 'training', 'reviews']
       : ['contracts', 'statuses'];
     sections.forEach(function (kind) {
       var records = forEmployee(db, kind, id, index).map(function (x) { return publicRecord(db, x, privileged, index); }); result[kind] = records;
@@ -164,7 +156,6 @@ var Workspace = (function () {
           : kind === 'leaves' ? 'Nghỉ phép: ' + s(x, 'leaveType') + ' (' + s(x, 'days') + ' ngày)'
           : kind === 'overtime' ? 'Tăng ca: ' + s(x, 'otType') + ' (' + s(x, 'hours') + ' giờ)'
           : kind === 'advances' ? 'Tạm ứng lương kỳ ' + s(x, 'deductPeriod')
-          : kind === 'insurance' ? 'BHXH · ' + s(x, 'eventType')
           : kind === 'training' ? 'Đào tạo / Chứng chỉ · ' + s(x, 'courseName')
           : s(x, 'reviewType') + ' · ' + s(x, 'period');
         var detail = kind === 'statuses' ? ['department', 'position', 'reason'].map(function (key) { return s(x, key); }).filter(Boolean).join(' · ')
@@ -173,7 +164,6 @@ var Workspace = (function () {
           : kind === 'leaves' ? [s(x, 'status'), s(x, 'reason')].filter(Boolean).join(' · ')
           : kind === 'overtime' ? [s(x, 'status'), s(x, 'reason')].filter(Boolean).join(' · ')
           : kind === 'advances' ? [s(x, 'amount') + ' VNĐ', s(x, 'status'), s(x, 'reason')].filter(Boolean).join(' · ')
-          : kind === 'insurance' ? [s(x, 'status'), s(x, 'notes')].filter(Boolean).join(' · ')
           : kind === 'training' ? [s(x, 'recordType'), s(x, 'result'), s(x, 'certificateNo')].filter(Boolean).join(' · ')
           : kind === 'reviews' ? [s(x, 'rating'), s(x, 'kpiCompletion') ? 'KPI ' + s(x, 'kpiCompletion') + '%' : '', s(x, 'recommendation')].filter(Boolean).join(' · ')
           : s(x, 'notes');
@@ -200,10 +190,6 @@ var Workspace = (function () {
         unreturnedAssetsTotal += unreturned.length;
         if (st === 'Đã nghỉ') {
           unreturned.forEach(function (a) { task(e, 'Tài sản chưa thu hồi', 'Nhân sự đã nghỉ chưa trả ' + s(a, 'assetCode') + ' — ' + s(a, 'assetName'), s(a, 'assignedDate'), a.id, 'assets'); });
-          var latestIns = forEmployee(db, 'insurance', e.id, index)[0];
-          if (latestIns && ['Báo tăng', 'Điều chỉnh mức đóng'].indexOf(s(latestIns, 'eventType')) >= 0) {
-            task(e, 'Cần báo giảm BHXH', 'Nhân sự đã nghỉ nhưng chưa ghi nhận báo giảm BHXH', s(latestIns, 'effectiveDate'), latestIns.id, 'insurance');
-          }
         }
       }
       if (st === 'Đã nghỉ') {
@@ -235,19 +221,10 @@ var Workspace = (function () {
         if (Domain.d(e, 'idExpiryDate') && Domain.diffDays(e.idExpiryDate, nowDate) <= warn) {
           task(e, 'CCCD sắp hết hạn', e.idExpiryDate < nowDate ? 'CCCD đã quá hạn, cần cập nhật lại' : 'CCCD sắp hết hạn sử dụng', e.idExpiryDate, '', 'overview');
         }
-        (index.dependents[e.id] || []).forEach(function (dep) {
-          if (s(dep, 'isTaxDependent') === 'Có' && Domain.d(dep, 'deductionEnd')) {
-            var diff = Domain.diffDays(dep.deductionEnd, nowDate);
-            if (diff <= warn && diff >= -30) task(e, 'Phụ thuộc sắp hết hạn', 'Giảm trừ gia cảnh cho ' + s(dep, 'fullName') + ' sắp kết thúc', dep.deductionEnd, dep.id, 'dependents');
-          }
-        });
         (index.training[e.id] || []).forEach(function (tr) {
           if (Domain.d(tr, 'expiryDate') && Domain.diffDays(tr.expiryDate, nowDate) <= warn) {
             task(e, 'Chứng chỉ sắp hết hạn', 'Chứng chỉ ' + s(tr, 'courseName') + ' sắp hết hiệu lực', tr.expiryDate, tr.id, 'training');
           }
-        });
-        (index.insurance[e.id] || []).forEach(function (ins) {
-          if (s(ins, 'status') !== 'Hoàn tất') task(e, 'BHXH cần xử lý', s(ins, 'eventType') + ' · ' + (s(ins, 'status') || 'Chờ thực hiện'), s(ins, 'effectiveDate'), ins.id, 'insurance');
         });
         (index.leaves[e.id] || []).forEach(function (lv) {
           if (s(lv, 'status') === 'Chờ duyệt') {

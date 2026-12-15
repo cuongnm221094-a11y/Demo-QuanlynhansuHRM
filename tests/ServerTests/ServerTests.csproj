@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Server/Server.csproj" />
+    <Compile Include="../../Client/AiAssistantService.cs" Link="AiAssistantService.cs" />
   </ItemGroup>
 </Project>

@@ -19,7 +19,7 @@ public partial class MainWindow {
     TextBlock alertBadgeText = new();
     TextBlock listTitle = new(), resultCount = new(), emptyLabel = new(), breadcrumb = new();
     StackPanel emptyState = new();
-    Button addButton = new(), editButton = new(), importButton = new(), exportButton = new(), reportButton = new(), downloadButton = new(), convertButton = new(), offerButton = new(), d02Button = new();
+    Button addButton = new(), editButton = new(), importButton = new(), exportButton = new(), reportButton = new(), downloadButton = new(), convertButton = new(), offerButton = new();
     Button distributionButton = new();
     CheckBox contractColumns = new();
     bool showDistribution;
@@ -87,9 +87,9 @@ public partial class MainWindow {
         var features = new StackPanel { Margin = new Thickness(0, 28, 0, 0) };
         heroStack.Children.Add(features);
         foreach (var (glyph, label, sub) in new[] {
-            ("\uE716", "Hồ sơ nhân sự 360° làm gốc", "Hợp đồng, công tác, tài sản, BHXH, đào tạo & đánh giá KPI"),
+            ("\uE716", "Hồ sơ nhân sự 360° làm gốc", "Hợp đồng, công tác, tài sản, đào tạo & đánh giá KPI"),
             ("\uE823", "Chấm công & Tăng ca (OT)", "Tự động kéo nghỉ phép, kiểm soát trần 60h/tháng & chốt công"),
-            ("\uE8EF", "Tiền lương & Thuế TNCN 2026", "Biểu 5 bậc mới, hạch toán TT200/133 & quyết toán 05-1/QTT"),
+            ("\uE8EF", "Tiền lương & Khấu trừ tháng", "Tính lương Thực lĩnh (BHXH, Thuế TNCN) & hạch toán TT200/133"),
             ("\uE9D2", "Báo cáo điều hành tức thời", "Biểu đồ biến động, hoàn thiện hồ sơ & xuất Excel 10 sheet")
         }) {
             var item = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
@@ -178,23 +178,22 @@ public partial class MainWindow {
         "attendance" => ("\uE823", "#059669", "#ECFDF5", "Chấm công"),
         "leaves" => ("\uE787", "#0D9488", "#F0FDFA", "Nghỉ phép"),
         "overtime" => ("\uE916", "#0284C7", "#E0F2FE", "Tăng ca (OT)"),
-        "payroll" => ("\uE8EF", "#D97706", "#FFFBEB", "Bảng lương & Thuế"),
+        "payroll" => ("\uE8EF", "#D97706", "#FFFBEB", "Bảng lương tháng"),
         "salary" => ("\uE8D4", "#EA580C", "#FFF7ED", "Hồ sơ lương"),
         "advances" => ("\uE8C7", "#CA8A04", "#FEFCE8", "Tạm ứng lương"),
-        "insurance" => ("\uE72E", "#0891B2", "#ECFEFF", "Bảo hiểm XH"),
         "contracts" => ("\uE8A5", "#2563EB", "#EFF6FF", "Hợp đồng"),
         "statuses" => ("\uE8AB", "#4F46E5", "#EEF2FF", "Quá trình công tác"),
         "reviews" => ("\uE734", "#9333EA", "#FAF5FF", "Đánh giá & KPI"),
         "training" => ("\uE7BE", "#7C3AED", "#F5F3FF", "Đào tạo & Chứng chỉ"),
         "assets" => ("\uE7F8", "#0F766E", "#F0FDFA", "Tài sản cấp phát"),
         "discipline" => ("\uE7BA", "#DC2626", "#FEF2F2", "Khen thưởng / KL"),
-        "dependents" => ("\uE77B", "#0284C7", "#F0F9FF", "Người thân & NPT"),
+        "dependents" => ("\uE77B", "#0284C7", "#F0F9FF", "Người thân & Liên hệ"),
         "files" => ("\uE8B7", "#475569", "#F1F5F9", "Tài liệu hồ sơ"),
         "approvals" => ("\uE73E", "#E11D48", "#FFF1F2", "Phê duyệt"),
         "tasks" => ("\uE9D5", "#2563EB", "#EFF6FF", "Tiếp nhận & Bàn giao"),
         "users" => ("\uE77B", "#475569", "#F1F5F9", "Tài khoản & Vai trò"),
         "audit" => ("\uE81C", "#475569", "#F1F5F9", "Nhật ký hệ thống"),
-        "rules" => ("\uE713", "#2563EB", "#EBF3FF", "Quy tắc thuế & lương"),
+        "rules" => ("\uE713", "#2563EB", "#EBF3FF", "Quy tắc lương & công"),
         "restore" => ("\uE777", "#059669", "#ECFDF5", "Khôi phục sao lưu"),
         "migration" => ("\uE898", "#4F46E5", "#EEF2FF", "Chuyển dữ liệu 2.2"),
         _ => ("\uE74E", "#475569", "#F1F5F9", fallbackLabel)
@@ -204,7 +203,7 @@ public partial class MainWindow {
         "dashboard" => "dashboard",
         "candidates" => "candidates",
         "attendance" or "leaves" or "overtime" => "attendance",
-        "payroll" or "salary" or "advances" or "insurance" => "payroll",
+        "payroll" or "salary" or "advances" => "payroll",
         "organization" => "organization",
         "approvals" or "tasks" => "approvals",
         _ => "employees"
@@ -283,6 +282,20 @@ public partial class MainWindow {
         bellBtn.MinHeight = 32; bellBtn.Width = 32; bellBtn.Background = Ui.Brush("#F8FAFC"); bellBtn.BorderBrush = Ui.Brush("#E5E7EB");
         bellBtn.ToolTip = "Nhắc việc & Cảnh báo nhân sự";
         rightTools.Children.Add(bellBtn);
+
+        // AI Assistant button (Gemini / ChatGPT / Claude / Ollama)
+        var aiBtnContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        aiBtnContent.Children.Add(Ui.Icon("\uE8BD", 13.5, "#1D4ED8"));
+        var aiBtnText = Ui.Text("Trợ lý AI", 11.5, "#1D4ED8", true);
+        aiBtnText.Margin = new Thickness(5, 0, 0, 0);
+        aiBtnContent.Children.Add(aiBtnText);
+        var aiBtn = Button("", async () => await Guard(OpenAiAssistant));
+        aiBtn.Content = aiBtnContent;
+        aiBtn.Padding = new Thickness(10, 0, 10, 0); aiBtn.Margin = new Thickness(0, 0, 7, 0);
+        aiBtn.MinHeight = 32; aiBtn.Background = Ui.Brush("#EFF6FF"); aiBtn.BorderBrush = Ui.Brush("#BFDBFE");
+        aiBtn.ToolTip = "Trợ lý Chatbot AI (Gemini Miễn phí / ChatGPT / Claude / Ollama) · Ctrl+I";
+        AutomationProperties.SetName(aiBtn, "Trợ lý AI");
+        rightTools.Children.Add(aiBtn);
 
         // Settings gear button
         var settings = Button("", async () => await Guard(OpenSettings));
@@ -408,13 +421,13 @@ public partial class MainWindow {
             Group("Hồ sơ & Công tác", "contracts", "statuses");
         } else {
             Group("Không gian làm việc", "dashboard", "employees", "organization", "candidates");
-            Group("Chấm công & Tiền lương", "attendance", "leaves", "overtime", "payroll", "salary", "advances", "insurance");
+            Group("Chấm công & Tiền lương", "attendance", "leaves", "overtime", "payroll", "salary", "advances");
             Group("Hồ sơ & Phát triển", "contracts", "statuses", "reviews", "training", "assets", "discipline", "dependents", "files");
             Group("Phê duyệt & Công việc", "approvals", "tasks");
         }
         if (role == "admin") {
             Group("Quản trị hệ thống", "users", "audit");
-            links.Children.Add(NavButton("rules", "Quy tắc thuế & lương", async () => await Guard(async () => {
+            links.Children.Add(NavButton("rules", "Quy tắc lương & công", async () => await Guard(async () => {
                 var f = new EditWindow("rules", rules, [], rules) { Owner = this };
                 if (f.ShowDialog() == true) { await Api("rules", System.Net.Http.HttpMethod.Put, f.Result); rules = (await Api("rules")).AsObject(); }
             })));
@@ -510,8 +523,6 @@ public partial class MainWindow {
         offerButton.ContextMenu = offerMenu;
         toolbar.Children.Add(offerButton);
 
-        d02Button = Button("↑  Xuất mẫu D02-LT", async () => await Guard(ExportInsuranceD02));
-        toolbar.Children.Add(d02Button);
         reportButton = Button("↑  Báo cáo tổng hợp", async () => await Guard(ExportSummaryReport));
         toolbar.Children.Add(reportButton);
         importButton = Button("↓  Nhập Excel", async () => await Guard(Import));
@@ -682,7 +693,7 @@ public partial class MainWindow {
             "employees" or "dashboard" => "+  Thêm nhân viên", "candidates" => "+  Thêm ứng viên", "contracts" => "+  Lập hợp đồng",
             "statuses" => "+  Thay đổi công tác", "leaves" => "+  Đăng ký nghỉ phép", "overtime" => "+  Đăng ký tăng ca",
             "salary" => "+  Điều chỉnh lương", "advances" => "+  Đề nghị tạm ứng",
-            "discipline" => "+  Khen thưởng / Kỷ luật", "dependents" => "+  Thêm người thân", "insurance" => "+  Ghi nhận BHXH",
+            "discipline" => "+  Khen thưởng / Kỷ luật", "dependents" => "+  Thêm người thân",
             "assets" => "+  Cấp phát tài sản", "training" => "+  Thêm đào tạo", "reviews" => "+  Lập đánh giá",
             "files" => "+  Thêm tài liệu", _ => "+  Thêm tài khoản"
         };
@@ -690,7 +701,6 @@ public partial class MainWindow {
         editButton.Visibility = kind is "dashboard" or "employees" || IsEmployeeModule(kind) ? Visibility.Collapsed : Visibility.Visible;
         convertButton.Visibility = kind == "candidates" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         offerButton.Visibility = kind == "candidates" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
-        d02Button.Visibility = kind == "insurance" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         reportButton.Visibility = kind == "dashboard" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         importButton.Visibility = kind == "employees" && role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
         exportButton.Visibility = role != "viewer" ? Visibility.Visible : Visibility.Collapsed;
